@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ImagePlus, ListOrdered, MapPin, PackagePlus, Plus, Save, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ImagePlus, ListOrdered, MapPin, PackagePlus, Plus, Save, Search, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { moveItem } from "@/lib/category-order";
 import { compareAtPriceError } from "@/lib/catalog-validation";
 import { compressImageFile } from "@/lib/image-compression";
@@ -39,6 +39,9 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
   const [isCombo, setIsCombo] = useState(false);
   const [vegetarian, setVegetarian] = useState(false);
   const [compareAt, setCompareAt] = useState("");
+  const [productQuery, setProductQuery] = useState("");
+  const [productCategory, setProductCategory] = useState("");
+  const [productChannel, setProductChannel] = useState<Channel | "">("");
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -66,6 +69,12 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
   const numericCompareAt = compareAt.trim() ? parseMoney(compareAt) : null;
   const compareError = Number.isFinite(numericPrice) ? compareAtPriceError(numericPrice, numericCompareAt) : null;
   const canCreate = !compareError && name.trim().length >= 2 && categories.some(item => item.id === category) && Number.isFinite(numericPrice) && numericPrice >= 0 && selectedChannels.length > 0;
+  const normalizedQuery = productQuery.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  const visibleProducts = products.filter(product =>
+    (!productCategory || product.category === productCategory) &&
+    (!productChannel || product.channels.includes(productChannel)) &&
+    (!normalizedQuery || [product.name, product.category, product.description ?? ""].some(value => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").includes(normalizedQuery)))
+  );
 
   const create = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -123,7 +132,15 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
     {!loading && products.length > 0 ? <CategoryOrderPanel key={categories.map(item => item.id).join("|")} /> : null}
     {loading ? <div className="empty"><span>Carregando cardápio…</span></div> : null}
     {!loading && products.length === 0 ? <div className="big-empty"><PackagePlus /><h2>Cardápio vazio</h2><p>Cadastre o primeiro produto vendido nesta operação.</p></div> : null}
-    {!loading && products.length > 0 ? <section className="catalog-list">{products.map(product => <CatalogRow key={product.id} product={product} categories={categories} onSaved={load} />)}</section> : null}
+    {!loading && products.length > 0 ? <>
+      <section className="catalog-list-filters" aria-label="Pesquisar e filtrar produtos">
+        <label className="field catalog-list-search"><span>Pesquisar produtos</span><div className="catalog-search-input"><Search size={18} /><input type="search" value={productQuery} onChange={event => setProductQuery(event.target.value)} placeholder="Nome, descrição ou categoria" /></div></label>
+        <label className="field"><span>Categoria</span><select value={productCategory} onChange={event => setProductCategory(event.target.value)}><option value="">Todas as categorias</option>{[...new Set(products.map(product => product.category))].sort((a, b) => a.localeCompare(b, "pt-BR")).map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+        <label className="field"><span>Canal</span><select value={productChannel} onChange={event => setProductChannel(event.target.value as Channel | "")}><option value="">Todos os canais</option>{channels.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+        <span className="catalog-filter-count" role="status">{visibleProducts.length} de {products.length} produtos</span>
+      </section>
+      {visibleProducts.length ? <section className="catalog-list">{visibleProducts.map(product => <CatalogRow key={product.id} product={product} categories={categories} onSaved={load} />)}</section> : <div className="big-empty"><Search /><h2>Nenhum produto encontrado</h2><p>Altere a pesquisa ou os filtros para ver outros produtos.</p><button type="button" className="secondary" onClick={() => { setProductQuery(""); setProductCategory(""); setProductChannel(""); }}>Limpar filtros</button></div>}
+    </> : null}
   </div>;
 }
 
