@@ -63,7 +63,7 @@ export async function GET(request: Request) {
       include: { items: true, payments: true, refunds: true, tab: { include: { table: true } } },
       orderBy: { completedAt: "desc" },
     }),
-    db.order.count({ where: { tab: { establishmentId: session.establishment.id }, status: { notIn: ["DELIVERED", "CANCELLED"] } } }),
+    db.order.count({ where: { tab: { establishmentId: session.establishment.id, status: "OPEN" }, status: { notIn: ["DELIVERED", "CANCELLED"] } } }),
   ]);
 
   const revenueToday = sales.reduce((sum, sale) => sum + Number(sale.total) - sale.refunds.reduce((refundSum, refund) => refundSum + Number(refund.amount), 0), 0);
