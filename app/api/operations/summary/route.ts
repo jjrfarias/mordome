@@ -5,6 +5,7 @@ import { getCurrentSession, isSameOrigin } from "@/lib/auth";
 import { getLocalSession, isLocalAuthEnabled } from "@/lib/local-auth";
 import { listLocalAudit } from "@/lib/local-audit";
 import { getLocalFloor } from "@/lib/local-floor";
+import { listLocalDeliveryOrders } from "@/lib/local-delivery";
 
 async function actor() {
   const session = await getCurrentSession();
@@ -43,11 +44,15 @@ export async function GET(request: Request) {
     const ranking = new Map<string, number>();
     for (const sale of sales) for (const item of sale.items) ranking.set(item.productName, (ranking.get(item.productName) ?? 0) + item.quantity);
     const floor = getLocalFloor(session.establishment.id);
+    const deliveries = listLocalDeliveryOrders(session.establishment.id);
+    const deliveryKitchenIds = new Set(deliveries.flatMap(delivery => delivery.kitchenOrderId ? [delivery.kitchenOrderId] : []));
+    const ongoingOrders = floor.orders.filter(order => !deliveryKitchenIds.has(order.id)).length
+      + deliveries.filter(delivery => delivery.status !== "DELIVERED" && delivery.status !== "CANCELLED").length;
     return Response.json({
       revenueToday,
       salesCountToday: sales.length,
       averageTicket: sales.length ? revenueToday / sales.length : 0,
-      ongoingOrders: floor.orders.length,
+      ongoingOrders,
       recentSales: sales.slice(-10).reverse().map(sale => ({ id: sale.id, channel: sale.channel, table: sale.table, tabName: sale.tabName, payment: sale.payment, total: sale.total, refunded: sale.refunded, status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: item.quantity, unitPrice: item.unitPrice ?? 0 })) })),
       ranking: [...ranking.entries()].map(([productName, quantity]) => ({ productName, quantity })).sort((a, b) => b.quantity - a.quantity).slice(0, 3),
     });
@@ -57,14 +62,17 @@ export async function GET(request: Request) {
   if (!session) return Response.json({ error: "Não autenticado." }, { status: 401 });
   const since = startOfToday();
 
-  const [sales, ongoingOrders] = await Promise.all([
+  const [sales, deliveries] = await Promise.all([
     db.sale.findMany({
       where: { organizationId: session.organization.id, establishmentId: session.establishment.id, status: { in: ["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED"] }, completedAt: { gte: since } },
       include: { items: true, payments: true, refunds: true, tab: { include: { table: true } } },
       orderBy: { completedAt: "desc" },
     }),
-    db.order.count({ where: { tab: { establishmentId: session.establishment.id, status: "OPEN" }, status: { notIn: ["DELIVERED", "CANCELLED"] } } }),
+    db.deliveryOrder.findMany({ where: { establishmentId: session.establishment.id }, select: { status: true, kitchenOrderId: true } }),
   ]);
+  const deliveryKitchenIds = deliveries.flatMap(delivery => delivery.kitchenOrderId ? [delivery.kitchenOrderId] : []);
+  const kitchenOrders = await db.order.count({ where: { tab: { establishmentId: session.establishment.id, status: "OPEN" }, status: { notIn: ["DELIVERED", "CANCELLED"] }, deliveryParentId: null, ...(deliveryKitchenIds.length ? { id: { notIn: deliveryKitchenIds } } : {}) } });
+  const ongoingOrders = kitchenOrders + deliveries.filter(delivery => delivery.status !== "DELIVERED" && delivery.status !== "CANCELLED").length;
 
   const revenueToday = sales.reduce((sum, sale) => sum + Number(sale.total) - sale.refunds.reduce((refundSum, refund) => refundSum + Number(refund.amount), 0), 0);
   const ranking = new Map<string, number>();
