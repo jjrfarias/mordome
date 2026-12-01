@@ -679,6 +679,7 @@ select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px
 .marketplace-pending-identity strong{font-size:15px}
 .marketplace-pending-platform{color:var(--green);font-size:12px;font-weight:700}
 .marketplace-pending-status{flex-basis:100%;color:var(--muted);font-size:12px}
+.marketplace-pending-date{flex-basis:100%;color:var(--green);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .marketplace-pending-value{display:grid;gap:3px}
 .marketplace-pending-value span{font-size:11px;color:var(--muted)}
 .marketplace-pending-value strong{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
