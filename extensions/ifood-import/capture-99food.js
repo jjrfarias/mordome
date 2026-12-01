@@ -37,7 +37,10 @@
       const quantity = Number(read(main?.querySelector(".count")).match(/^(\d+)\s*x$/i)?.[1]);
       if (!name || !Number.isInteger(quantity) || quantity < 1) throw Error("Item ou quantidade incompleta no 99Food.");
       const details = [read(item.querySelector(".subitem-part")), read(item.querySelector(".item-remark"))].filter(Boolean).join("\n");
-      return { name, quantity, lineTotalCents: money(read(main?.querySelector(".final-price .value"))), details };
+      const mainTotalCents = money(read(main?.querySelector(".final-price .value")));
+      const optionTotalCents = [...item.querySelectorAll(".subitem-part .food-item.sub-item")].filter(visible)
+        .reduce((sum, option) => sum + money(read(option.querySelector(".final-price .value"))), 0);
+      return { name, quantity, lineTotalCents: mainTotalCents + optionTotalCents, details };
     });
     if (!items.length) throw Error("Não encontrei os itens do pedido 99Food. Expanda os detalhes.");
     const sourceText = root.innerText;
