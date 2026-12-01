@@ -668,3 +668,20 @@ select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px
 @media(max-width:520px){.catalog-list-filters{grid-template-columns:1fr}.catalog-list-search,.catalog-filter-count{grid-column:auto}}
 .floor-pending-payments{margin:0 0 24px;padding:18px 20px}.floor-pending-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.floor-pending-heading h2{margin:0 0 4px;font-size:18px}.floor-pending-heading p,.floor-pending-note,.floor-pending-empty{margin:0;color:var(--muted);font-size:11px}.floor-pending-heading>strong{color:var(--green);font-size:12px;white-space:nowrap}.floor-pending-list{margin-top:16px;border-top:1px solid var(--line)}.floor-pending-row{width:100%;display:grid;grid-template-columns:88px minmax(0,1fr) auto;align-items:center;gap:14px;border:0;border-bottom:1px solid var(--line);padding:13px 4px;background:transparent;color:var(--ink);text-align:left}.floor-pending-table{font-weight:700;font-size:12px}.floor-pending-name{font-size:12px;min-width:0}.floor-pending-name small{display:block;margin-top:3px;color:var(--muted);font-size:10px}.floor-pending-row strong{font-size:12px;white-space:nowrap}.floor-pending-note{margin-top:12px}.floor-pending-empty{padding:16px 0 4px}
 @media(max-width:760px){.floor-pending-payments{padding:16px}.floor-pending-heading{display:block}.floor-pending-heading>strong{display:block;margin-top:9px}.floor-pending-row{grid-template-columns:70px minmax(0,1fr) auto;gap:8px}}
+.marketplace-pending-panel{margin-bottom:20px;padding:24px;border-left:3px solid var(--orange)}
+.marketplace-pending-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.marketplace-pending-heading h2{margin:0;font-size:20px}
+.marketplace-pending-count{flex:none;border-radius:999px;padding:7px 11px;background:#f4e8dc;color:#8e4d2b;font-size:12px;font-weight:700}
+.marketplace-pending-note{max-width:850px;margin:12px 0 20px;color:var(--muted);font-size:13px;line-height:1.5}
+.marketplace-pending-list{display:grid;gap:9px}
+.marketplace-pending-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,170px) auto;align-items:center;gap:18px;padding:15px 17px;border:1px solid var(--line);border-radius:12px;background:#fffefa}
+.marketplace-pending-identity{display:flex;flex-wrap:wrap;align-items:center;gap:5px 11px;min-width:0}
+.marketplace-pending-identity strong{font-size:15px}
+.marketplace-pending-platform{color:var(--green);font-size:12px;font-weight:700}
+.marketplace-pending-status{flex-basis:100%;color:var(--muted);font-size:12px}
+.marketplace-pending-value{display:grid;gap:3px}
+.marketplace-pending-value span{font-size:11px;color:var(--muted)}
+.marketplace-pending-value strong{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.marketplace-pending-row .secondary{white-space:nowrap;min-height:42px}
+@media(max-width:760px){.marketplace-pending-panel{padding:18px}.marketplace-pending-heading{align-items:flex-start}.marketplace-pending-row{grid-template-columns:minmax(0,1fr) auto;gap:14px}.marketplace-pending-row .secondary{grid-column:1/-1;width:100%}}
+@media(max-width:480px){.marketplace-pending-heading{flex-direction:column;gap:10px}.marketplace-pending-row{grid-template-columns:1fr}.marketplace-pending-row .secondary{grid-column:1}.marketplace-pending-value{margin-top:2px}}
