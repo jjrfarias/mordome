@@ -20,6 +20,15 @@ function startOfToday() {
   return businessDayStart(businessDate(now));
 }
 
+function pendingFloorPayment(tableNumber: number, tab: { id: string; name?: string | null; openedAt: Date | string; items: { active: boolean; quantity: number; sentQuantity: number; unitPrice: number }[]; orders: { status: string }[] }) {
+  const items = tab.items.filter(item => item.active && item.quantity > 0);
+  if (!items.length) return null;
+  const subtotalCents = items.reduce((sum, item) => sum + Math.round(item.quantity * item.unitPrice * 100), 0);
+  const stage = items.some(item => item.quantity > item.sentQuantity) ? "Itens por enviar"
+    : tab.orders.some(order => !["READY", "DELIVERED", "CANCELLED"].includes(order.status)) ? "Aguardando cozinha" : "Pronta para cobrar";
+  return { id: tab.id, tableNumber, name: tab.name ?? "", openedAt: new Date(tab.openedAt).toISOString(), subtotal: subtotalCents / 100, stage };
+}
+
 export async function GET(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "Origem inválida." }, { status: 403 });
 
@@ -49,11 +58,16 @@ export async function GET(request: Request) {
     const deliveryKitchenIds = new Set(deliveries.flatMap(delivery => delivery.kitchenOrderId ? [delivery.kitchenOrderId] : []));
     const ongoingOrders = floor.orders.filter(order => !deliveryKitchenIds.has(order.id)).length
       + deliveries.filter(delivery => delivery.status !== "DELIVERED" && delivery.status !== "CANCELLED").length;
+    const pendingFloorPayments = floor.tables.flatMap(table => table.tabs.flatMap(tab => {
+      const entry = pendingFloorPayment(table.number, tab);
+      return entry ? [entry] : [];
+    })).sort((a, b) => a.openedAt.localeCompare(b.openedAt));
     return Response.json({
       revenueToday,
       salesCountToday: sales.length,
       averageTicket: sales.length ? revenueToday / sales.length : 0,
       ongoingOrders,
+      pendingFloorPayments,
       recentSales: sales.slice(-10).reverse().map(sale => ({ id: sale.id, channel: sale.channel, table: sale.table, tabName: sale.tabName, payment: sale.payment, marketplace: false, total: sale.total, refunded: sale.refunded, status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: item.quantity, unitPrice: item.unitPrice ?? 0 })) })),
       ranking: [...ranking.entries()].map(([productName, quantity]) => ({ productName, quantity })).sort((a, b) => b.quantity - a.quantity).slice(0, 3),
     });
@@ -63,14 +77,19 @@ export async function GET(request: Request) {
   if (!session) return Response.json({ error: "Não autenticado." }, { status: 401 });
   const since = startOfToday();
 
-  const [sales, deliveries] = await Promise.all([
+  const [sales, deliveries, openFloorTabs] = await Promise.all([
     db.sale.findMany({
       where: { organizationId: session.organization.id, establishmentId: session.establishment.id, status: { in: ["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED"] }, completedAt: { gte: since } },
       include: { items: true, payments: true, refunds: true, tab: { include: { table: true } }, deliveryOrder: { select: { origin: true } } },
       orderBy: { completedAt: "desc" },
     }),
     db.deliveryOrder.findMany({ where: { establishmentId: session.establishment.id }, select: { status: true, kitchenOrderId: true } }),
+    db.tab.findMany({ where: { establishmentId: session.establishment.id, status: "OPEN", table: { isCounter: false }, items: { some: { active: true, quantity: { gt: 0 } } } }, select: { id: true, name: true, openedAt: true, table: { select: { number: true } }, items: { where: { active: true, quantity: { gt: 0 } }, select: { active: true, quantity: true, sentQuantity: true, unitPrice: true } }, orders: { select: { status: true } } } }),
   ]);
+  const pendingFloorPayments = openFloorTabs.flatMap(tab => {
+    const entry = pendingFloorPayment(tab.table.number, { ...tab, items: tab.items.map(item => ({ active: item.active, quantity: Number(item.quantity), sentQuantity: Number(item.sentQuantity), unitPrice: Number(item.unitPrice) })) });
+    return entry ? [entry] : [];
+  }).sort((a, b) => a.openedAt.localeCompare(b.openedAt));
   const deliveryKitchenIds = deliveries.flatMap(delivery => delivery.kitchenOrderId ? [delivery.kitchenOrderId] : []);
   const kitchenOrders = await db.order.count({ where: { tab: { establishmentId: session.establishment.id, status: "OPEN" }, status: { notIn: ["DELIVERED", "CANCELLED"] }, deliveryParentId: null, ...(deliveryKitchenIds.length ? { id: { notIn: deliveryKitchenIds } } : {}) } });
   const ongoingOrders = kitchenOrders + deliveries.filter(delivery => delivery.status !== "DELIVERED" && delivery.status !== "CANCELLED").length;
@@ -84,6 +103,7 @@ export async function GET(request: Request) {
     salesCountToday: sales.length,
     averageTicket: sales.length ? revenueToday / sales.length : 0,
     ongoingOrders,
+    pendingFloorPayments,
     recentSales: sales.slice(0, 10).map(sale => ({ id: sale.id, channel: sale.channel, table: sale.tab?.table.number ?? null, tabName: sale.tab?.name ?? "", payment: sale.deliveryOrder && isMarketplaceOrder(sale.deliveryOrder.origin) ? `${marketplaceLabel(sale.deliveryOrder.origin)} (online)` : sale.payments.map(payment => payment.method).join(" + "), marketplace: Boolean(sale.deliveryOrder && isMarketplaceOrder(sale.deliveryOrder.origin)), total: Number(sale.total), refunded: sale.refunds.reduce((sum, refund) => sum + Number(refund.amount), 0), status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: Number(item.quantity), unitPrice: Number(item.unitPrice) })) })),
     ranking: [...ranking.entries()].map(([productName, quantity]) => ({ productName, quantity })).sort((a, b) => b.quantity - a.quantity).slice(0, 3),
   });
