@@ -6,6 +6,7 @@ import { getLocalSession, isLocalAuthEnabled } from "@/lib/local-auth";
 import { listLocalAudit } from "@/lib/local-audit";
 import { getLocalFloor } from "@/lib/local-floor";
 import { listLocalDeliveryOrders } from "@/lib/local-delivery";
+import { isMarketplaceOrder, marketplaceLabel } from "@/lib/ifood-import";
 
 async function actor() {
   const session = await getCurrentSession();
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
       salesCountToday: sales.length,
       averageTicket: sales.length ? revenueToday / sales.length : 0,
       ongoingOrders,
-      recentSales: sales.slice(-10).reverse().map(sale => ({ id: sale.id, channel: sale.channel, table: sale.table, tabName: sale.tabName, payment: sale.payment, total: sale.total, refunded: sale.refunded, status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: item.quantity, unitPrice: item.unitPrice ?? 0 })) })),
+      recentSales: sales.slice(-10).reverse().map(sale => ({ id: sale.id, channel: sale.channel, table: sale.table, tabName: sale.tabName, payment: sale.payment, marketplace: false, total: sale.total, refunded: sale.refunded, status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: item.quantity, unitPrice: item.unitPrice ?? 0 })) })),
       ranking: [...ranking.entries()].map(([productName, quantity]) => ({ productName, quantity })).sort((a, b) => b.quantity - a.quantity).slice(0, 3),
     });
   }
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
   const [sales, deliveries] = await Promise.all([
     db.sale.findMany({
       where: { organizationId: session.organization.id, establishmentId: session.establishment.id, status: { in: ["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED"] }, completedAt: { gte: since } },
-      include: { items: true, payments: true, refunds: true, tab: { include: { table: true } } },
+      include: { items: true, payments: true, refunds: true, tab: { include: { table: true } }, deliveryOrder: { select: { origin: true } } },
       orderBy: { completedAt: "desc" },
     }),
     db.deliveryOrder.findMany({ where: { establishmentId: session.establishment.id }, select: { status: true, kitchenOrderId: true } }),
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
     salesCountToday: sales.length,
     averageTicket: sales.length ? revenueToday / sales.length : 0,
     ongoingOrders,
-    recentSales: sales.slice(0, 10).map(sale => ({ id: sale.id, channel: sale.channel, table: sale.tab?.table.number ?? null, tabName: sale.tab?.name ?? "", payment: sale.payments.map(payment => payment.method).join(" + "), total: Number(sale.total), refunded: sale.refunds.reduce((sum, refund) => sum + Number(refund.amount), 0), status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: Number(item.quantity), unitPrice: Number(item.unitPrice) })) })),
+    recentSales: sales.slice(0, 10).map(sale => ({ id: sale.id, channel: sale.channel, table: sale.tab?.table.number ?? null, tabName: sale.tab?.name ?? "", payment: sale.deliveryOrder && isMarketplaceOrder(sale.deliveryOrder.origin) ? `${marketplaceLabel(sale.deliveryOrder.origin)} (online)` : sale.payments.map(payment => payment.method).join(" + "), marketplace: Boolean(sale.deliveryOrder && isMarketplaceOrder(sale.deliveryOrder.origin)), total: Number(sale.total), refunded: sale.refunds.reduce((sum, refund) => sum + Number(refund.amount), 0), status: sale.status, completedAt: sale.completedAt, items: sale.items.map(item => ({ productName: item.productName, quantity: Number(item.quantity), unitPrice: Number(item.unitPrice) })) })),
     ranking: [...ranking.entries()].map(([productName, quantity]) => ({ productName, quantity })).sort((a, b) => b.quantity - a.quantity).slice(0, 3),
   });
 }

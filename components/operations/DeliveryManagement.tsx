@@ -76,6 +76,7 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
   };
 
   const active = orders.filter(order => order.status !== "DELIVERED" && order.status !== "CANCELLED");
+  const marketplaceAwaitingSale = orders.filter(order => isMarketplaceOrder(order.origin) && order.status === "DELIVERED" && !order.saleId && order.ifood?.subtotalCents);
   const currentCheckoutOrder = checkoutOrder ? orders.find(order => order.id === checkoutOrder.id) ?? checkoutOrder : null;
   const outForDelivery = orders.filter(order => order.status === "OUT_FOR_DELIVERY").length;
 
@@ -88,6 +89,11 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
       <div className="stat"><div><Truck /></div><section><b>{outForDelivery}</b><span>em rota</span></section></div>
       <div className="stat"><div><Bike /></div><section><b>{couriers.length}</b><span>entregadores disponíveis</span></section></div>
     </div>
+    {marketplaceAwaitingSale.length > 0 && <section className="panel" style={{ marginBottom: 20 }}><h2>Pedidos da plataforma sem venda registrada</h2><p>Confirme no Gestor que o cliente pagou online. O valor lançado será o bruto dos itens; taxas e repasse da plataforma não estão incluídos.</p>{marketplaceAwaitingSale.map(order => <div className="sale-row" key={order.id}><div><b>{marketplaceLabel(order.origin)} #{order.ifood?.displayId}</b><span>Concluído · pagamento ainda não registrado no Mordomê</span></div><strong>{money((order.ifood?.subtotalCents ?? 0) / 100)}</strong><button className="secondary" disabled={saving} onClick={async () => {
+      if (!window.confirm(`Confirma no Gestor do ${marketplaceLabel(order.origin)} que este pedido foi pago online? Registrar ${money((order.ifood?.subtotalCents ?? 0) / 100)} como venda bruta dos itens, sem considerar taxas ou repasse.`)) return;
+      setSaving(true); setError("");
+      try { const response = await fetch("/api/operations/delivery/marketplace-sale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId: order.id, confirmedTotalCents: order.ifood?.subtotalCents, paymentConfirmed: true }) }); const body = await response.json(); if (!response.ok) throw Error(body.error ?? "Não foi possível registrar a venda."); await load(); onToast("Venda bruta registrada no resumo do dia."); } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao registrar a venda."); } finally { setSaving(false); }
+    }}>Registrar venda paga</button></div>)}</section>}
     <div className="delivery-courier-status" aria-label="Última localização dos entregadores">{couriers.map(courier => {
       const location = courierLocations.find(point => point.courierId === courier.id);
       const stale = location && lastRefreshAt - new Date(location.updatedAt).getTime() > 120000;
@@ -134,7 +140,7 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
       })}
     </div>}
 
-    {orders.some(order => order.saleId && order.status === "DELIVERED") && <details style={{ marginTop: 20 }}><summary>Comprovantes dos pedidos pagos recentes</summary><p>Pedidos pagos presentes nos últimos 100 pedidos carregados.</p>{orders.filter(order => order.saleId && order.status === "DELIVERED").map(order => <section key={order.id} style={{ padding: 12 }}><b>{order.customerName}</b><p>{new Date(order.createdAt).toLocaleString("pt-BR")}</p><DeliveryPrintButton orderId={order.id} mode="RECEIPT" reprint={canReprint}/></section>)}</details>}
+    {orders.some(order => order.saleId && order.status === "DELIVERED" && !isMarketplaceOrder(order.origin)) && <details style={{ marginTop: 20 }}><summary>Comprovantes dos pedidos pagos recentes</summary><p>Pedidos pagos presentes nos últimos 100 pedidos carregados.</p>{orders.filter(order => order.saleId && order.status === "DELIVERED" && !isMarketplaceOrder(order.origin)).map(order => <section key={order.id} style={{ padding: 12 }}><b>{order.customerName}</b><p>{new Date(order.createdAt).toLocaleString("pt-BR")}</p><DeliveryPrintButton orderId={order.id} mode="RECEIPT" reprint={canReprint}/></section>)}</details>}
     {addingOrder && <DeliveryAddition order={addingOrder} products={products} onClose={() => setAddingOrder(null)} onSaved={async () => { setAddingOrder(null); await load(); onToast("Pedido atualizado. Complemento enviado à cozinha."); }}/>}
     {locationOrder && <div className="modal-bg"><div className="modal" style={{ width: "min(650px,100%)" }}>
       <button className="modal-close" aria-label="Fechar correção do ponto" disabled={saving} onClick={() => setLocationOrder(null)}><X /></button>
