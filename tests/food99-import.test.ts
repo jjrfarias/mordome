@@ -69,6 +69,19 @@ test("99Food ativo: três itens, nome sem tags, ID exato e subtotal sem ganhos",
     assert.equal(ifoodImportProblem(ifoodCaptureSchema.parse(result)), null);
   } finally { dom.window.close(); }
 });
+
+test("99Food ativo: soma adicional cobrado separadamente ao subtotal dos itens", () => {
+  const dom = activeFixture(); try {
+    const first = dom.window.document.querySelector(".items-wrapper > .item");
+    first.insertAdjacentHTML("beforeend", '<div class="subitem-part"><div class="food-item sub-item"><span class="name-text">Catupiry Cremoso</span><span class="final-price"><span class="value">R$5,00</span></span></div></div>');
+    dom.window.document.querySelector(".each-price .price").textContent = "R$55,20";
+    const result = capture99FoodOrder();
+    assert.equal(result.items[0].lineTotalCents, 1380);
+    assert.match(result.items[0].details, /Catupiry Cremoso/);
+    assert.equal(result.subtotalCents, 5520);
+    assert.equal(ifoodImportProblem(ifoodCaptureSchema.parse(result)), null);
+  } finally { dom.window.close(); }
+});
 test("99Food ativo: bloqueia estado futuro, falta de aceite, loja ambígua e subtotal ausente", () => {
   for (const change of [
     (d: Document) => { d.querySelector(".title")!.textContent = "Entrega iniciada"; },

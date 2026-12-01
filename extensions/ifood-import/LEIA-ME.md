@@ -1,5 +1,9 @@
 # Mordomê + iFood e 99Food — importação assistida
 
+## Versão 0.2.4 — adicionais do 99Food
+
+Quando o 99Food mostra o preço do adicional separado do produto principal, a captura soma ambos antes de conferir o subtotal. Atualize os arquivos da extensão instalada e clique em **Recarregar** no gerenciador de extensões do Edge. Reabra o pedido em preparo e faça a conferência no Mordomê antes de confirmar a importação.
+
 ## Antes de usar
 
 O servidor do Mordomê precisa conter a rota `/importar-ifood`, a API e a migração `20261108233000_ifood_assisted_import`. Para 99Food, também exige a migração `20261110010000_food99_assisted_import`. Instalar apenas a extensão não atualiza o servidor.
