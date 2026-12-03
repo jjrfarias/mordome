@@ -100,6 +100,14 @@ export class IfoodOfficialApi {
     return this.request("get order", `/order/v1.0/orders/${encodeURIComponent(id)}`);
   }
 
+  getMerchant(id: string): Promise<{ id: string; name: string }> {
+    return this.request("get merchant", `/merchant/v1.0/merchants/${encodeURIComponent(id)}`);
+  }
+
+  listMerchants(): Promise<{ id: string; name: string }[]> {
+    return this.request("list merchants", "/merchant/v1.0/merchants");
+  }
+
   confirmOrder(id: string): Promise<void> {
     return this.request("confirm order", `/order/v1.0/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" });
   }

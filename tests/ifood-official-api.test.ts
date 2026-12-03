@@ -38,3 +38,16 @@ test("iFood client authenticates, reuses its token, and only acknowledges suppli
   assert.equal(requests[3].init?.body, JSON.stringify({ acknowledgedEventIds: ["event-1"] }));
   assert.equal(new Headers(requests[3].init?.headers).get("authorization"), "Bearer token");
 });
+
+test("merchant verification uses the official merchant endpoint", async () => {
+  const paths: string[] = [];
+  const fetcher = (async (url: string) => {
+    paths.push(url);
+    if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
+    if (url.endsWith("/merchant/v1.0/merchants/merchant-1")) return Response.json({ id: "merchant-1", name: "Loja teste" });
+    throw new Error("unexpected request");
+  }) as typeof fetch;
+  const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
+  assert.deepEqual(await api.getMerchant("merchant-1"), { id: "merchant-1", name: "Loja teste" });
+  assert.equal(paths.length, 2);
+});
