@@ -13,6 +13,9 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [testOrderId, setTestOrderId] = useState("");
+  const [preview, setPreview] = useState<{ displayId: string; items: { name: string; quantity: number; details: string }[]; orderAmountCents: number; benefitsCents: number; deliveryFeeCents: number } | null>(null);
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +47,17 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
     finally { setSaving(false); }
   };
 
+  const previewOrder = async () => {
+    setTesting(true); setError(""); setPreview(null);
+    try {
+      const response = await fetch("/api/admin/ifood-official/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId: testOrderId.trim() }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível conferir o pedido.");
+      setPreview(data.order);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível conferir o pedido."); }
+    finally { setTesting(false); }
+  };
+
   return <section className="panel settings-shell">
     <div className="settings-shell-header"><div><span className="section-kicker">Marketplace</span><h2>iFood · API oficial</h2></div></div>
     {loading ? <p>Consultando lojas autorizadas…</p> : <>
@@ -51,6 +65,11 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
       {configured && merchants.length > 0 && <div className="integration-config-fields">
         <label className="field"><span>Loja do iFood</span><select value={selected} onChange={event => setSelected(event.target.value)}>{merchants.map(merchant => <option key={merchant.id} value={merchant.id}>{merchant.name}</option>)}</select></label>
         <button type="button" className="primary" disabled={saving || !selected || selected === link?.merchantId} onClick={() => void save()}>{saving ? "Verificando…" : "Verificar e vincular"}</button>
+      </div>}
+      {link && <div className="integration-config-fields">
+        <label className="field"><span>ID de um pedido de teste do iFood</span><input value={testOrderId} onChange={event => setTestOrderId(event.target.value)} placeholder="UUID do pedido gerado no portal" /></label>
+        <button type="button" className="secondary" disabled={testing || !testOrderId.trim()} onClick={() => void previewOrder()}>{testing ? "Conferindo…" : "Conferir pedido de teste"}</button>
+        {preview && <div role="status"><strong>Pedido #{preview.displayId}</strong><p>{preview.items.map(item => `${item.quantity}× ${item.name}${item.details ? ` (${item.details})` : ""}`).join("; ")}</p><p>Entrega: R$ {(preview.deliveryFeeCents / 100).toFixed(2)} · Benefícios: R$ {(preview.benefitsCents / 100).toFixed(2)} · Total: R$ {(preview.orderAmountCents / 100).toFixed(2)}</p></div>}
       </div>}
       {error && <div className="auth-error" role="alert">{error}</div>}
       <p>O vínculo apenas identifica a loja. Pedidos automáticos serão liberados depois do teste completo de pedido, pagamento e cozinha.</p>

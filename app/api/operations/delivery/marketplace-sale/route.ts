@@ -3,6 +3,7 @@ import { requestAuditMetadata } from "@/lib/audit";
 import { getCurrentSession, isSameOrigin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ifoodCaptureSchema, isMarketplaceOrder, marketplaceLabel } from "@/lib/ifood-import";
+import { ifoodOfficialStoredSchema } from "@/lib/ifood-official-order";
 import { isLocalAuthEnabled } from "@/lib/local-auth";
 import { z } from "zod";
 
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`delivery:${parsed.data.orderId}`}))`;
       const order = await tx.deliveryOrder.findFirst({ where: { id: parsed.data.orderId, establishmentId: session.establishment.id }, include: { items: true } });
       if (!order || !isMarketplaceOrder(order.origin) || order.status !== "DELIVERED" || order.saleId) throw new Error("ORDER_NOT_ELIGIBLE");
+      if (ifoodOfficialStoredSchema.safeParse(order.ifoodImport).success) throw new Error("OFFICIAL_FINANCE_PENDING");
       const capture = ifoodCaptureSchema.safeParse(order.ifoodImport);
       if (!capture.success || capture.data.subtotalCents !== parsed.data.confirmedTotalCents || capture.data.items.reduce((sum, item) => sum + item.lineTotalCents, 0) !== parsed.data.confirmedTotalCents) throw new Error("TOTAL_MISMATCH");
       if (order.items.length !== capture.data.items.length) throw new Error("TOTAL_MISMATCH");
@@ -50,6 +52,7 @@ export async function POST(request: Request) {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return Response.json({ sale: result });
   } catch (error) {
+    if (error instanceof Error && error.message === "OFFICIAL_FINANCE_PENDING") return Response.json({ error: "Pedido recebido pela API oficial. O registro financeiro aguarda conciliação dos benefícios e do repasse do iFood." }, { status: 409 });
     if (error instanceof Error && error.message === "TOTAL_MISMATCH") return Response.json({ error: "O valor capturado difere do total informado. Confira o pedido no Gestor." }, { status: 409 });
     if (error instanceof Error && error.message === "ORDER_NOT_ELIGIBLE") return Response.json({ error: "O pedido já foi registrado ou ainda não foi concluído." }, { status: 409 });
     return Response.json({ error: "Não foi possível registrar a venda. Atualize a tela e tente novamente." }, { status: 500 });
