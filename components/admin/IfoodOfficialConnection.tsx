@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 type Merchant = { id: string; name: string };
-type Link = { merchantId: string; active: boolean } | null;
+type Link = { merchantId: string; active: boolean; confirmationMode: "MANUAL" | "AUTOMATIC" } | null;
 
 export function IfoodOfficialConnection({ establishmentId }: { establishmentId: string }) {
   const [merchants, setMerchants] = useState<Merchant[]>([]);
@@ -12,6 +12,7 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
   const [selected, setSelected] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState(false);
   const [error, setError] = useState("");
   const [testOrderId, setTestOrderId] = useState("");
   const [preview, setPreview] = useState<{ displayId: string; items: { name: string; quantity: number; details: string }[]; orderAmountCents: number; benefitsCents: number; deliveryFeeCents: number } | null>(null);
@@ -58,6 +59,17 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
     finally { setTesting(false); }
   };
 
+  const changeMode = async (confirmationMode: "MANUAL" | "AUTOMATIC") => {
+    setSavingMode(true); setError("");
+    try {
+      const response = await fetch("/api/admin/ifood-official", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirmationMode }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível salvar a preferência.");
+      setLink(data.link);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível salvar a preferência."); }
+    finally { setSavingMode(false); }
+  };
+
   return <section className="panel settings-shell">
     <div className="settings-shell-header"><div><span className="section-kicker">Marketplace</span><h2>iFood · API oficial</h2></div></div>
     {loading ? <p>Consultando lojas autorizadas…</p> : <>
@@ -67,6 +79,11 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
         <button type="button" className="primary" disabled={saving || !selected || selected === link?.merchantId} onClick={() => void save()}>{saving ? "Verificando…" : "Verificar e vincular"}</button>
       </div>}
       {link && <div className="integration-config-fields">
+        <label className="field"><span>Confirmação dos pedidos nesta loja</span><select value={link.confirmationMode ?? "MANUAL"} disabled={savingMode} onChange={event => void changeMode(event.target.value as "MANUAL" | "AUTOMATIC")}>
+          <option value="MANUAL">Operador confirma cada pedido</option>
+          <option value="AUTOMATIC">Confirmar automaticamente</option>
+        </select></label>
+        <p>{link.confirmationMode === "AUTOMATIC" ? "Quando a integração estiver ativa, o Mordomê confirmará os novos pedidos desta loja e os enviará à cozinha." : "Quando a integração estiver ativa, os novos pedidos desta loja aguardarão a confirmação de um operador antes de ir à cozinha."}</p>
         <label className="field"><span>ID de um pedido de teste do iFood</span><input value={testOrderId} onChange={event => setTestOrderId(event.target.value)} placeholder="UUID do pedido gerado no portal" /></label>
         <button type="button" className="secondary" disabled={testing || !testOrderId.trim()} onClick={() => void previewOrder()}>{testing ? "Conferindo…" : "Conferir pedido de teste"}</button>
         {preview && <div role="status"><strong>Pedido #{preview.displayId}</strong><p>{preview.items.map(item => `${item.quantity}× ${item.name}${item.details ? ` (${item.details})` : ""}`).join("; ")}</p><p>Entrega: R$ {(preview.deliveryFeeCents / 100).toFixed(2)} · Benefícios: R$ {(preview.benefitsCents / 100).toFixed(2)} · Total: R$ {(preview.orderAmountCents / 100).toFixed(2)}</p></div>}

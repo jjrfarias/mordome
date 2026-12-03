@@ -579,6 +579,7 @@ model IfoodMerchantLink {
   establishmentId String        @unique
   operatorId      String
   active          Boolean       @default(false)
+  confirmationMode String       @default("MANUAL")
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   establishment   Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
