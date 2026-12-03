@@ -554,6 +554,23 @@ model NinetyNineOfficialEvent {
   @@index([orderId, occurredAt])
 }
 
+// Eventos autenticados da API oficial do iFood. A chave do provedor torna
+// reentregas idempotentes antes de qualquer efeito na cozinha.
+model IfoodOfficialEvent {
+  id          String   @id
+  merchantId  String
+  orderId     String
+  code        String
+  fullCode    String?
+  category    String?
+  occurredAt  DateTime
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+  payload     Json
+
+  @@index([merchantId, processedAt, receivedAt])
+  @@index([orderId, occurredAt])
+}
 
 model PreparationStation {
   id              String               @id @default(cuid())

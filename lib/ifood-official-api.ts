@@ -1,0 +1,118 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+
+const API_ROOT = "https://merchant-api.ifood.com.br";
+
+export type IfoodOfficialEvent = {
+  id: string;
+  code: string;
+  fullCode?: string;
+  orderId: string;
+  merchantId: string;
+  createdAt: string;
+  category?: string;
+};
+
+export const ifoodOfficialEventSchema = z.object({
+  id: z.string().min(1).max(100),
+  code: z.string().min(1).max(100),
+  fullCode: z.string().max(100).optional(),
+  orderId: z.string().min(1).max(100),
+  merchantId: z.string().min(1).max(100),
+  createdAt: z.iso.datetime({ offset: true }),
+  category: z.string().max(100).optional(),
+}).passthrough();
+
+export function verifyIfoodWebhookSignature(body: Uint8Array, signature: string | null, secret: string): boolean {
+  if (!secret || !signature || !/^[\da-f]{64}$/i.test(signature)) return false;
+  const expected = createHmac("sha256", secret).update(body).digest();
+  const received = Buffer.from(signature, "hex");
+  return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
+export class IfoodApiError extends Error {
+  readonly status: number;
+  readonly operation: string;
+  constructor(status: number, operation: string) {
+    super(`iFood ${operation} returned HTTP ${status}`);
+    this.status = status;
+    this.operation = operation;
+  }
+}
+
+type Credentials = { clientId: string; clientSecret: string };
+type Token = { accessToken: string; expiresAt: number };
+
+export class IfoodOfficialApi {
+  private token: Token | null = null;
+  private readonly credentials: Credentials;
+  private readonly fetcher: typeof fetch;
+
+  constructor(credentials: Credentials, fetcher: typeof fetch = fetch) {
+    if (!credentials.clientId || !credentials.clientSecret) throw new Error("Credenciais do iFood ausentes");
+    this.credentials = credentials;
+    this.fetcher = fetcher;
+  }
+
+  private async accessToken(): Promise<string> {
+    if (this.token && Date.now() < this.token.expiresAt - 60_000) return this.token.accessToken;
+    const form = new URLSearchParams({ grantType: "client_credentials", clientId: this.credentials.clientId, clientSecret: this.credentials.clientSecret });
+    const response = await this.fetcher(`${API_ROOT}/authentication/v1.0/oauth/token`, {
+      method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" }, body: form,
+    });
+    if (!response.ok) throw new IfoodApiError(response.status, "authentication");
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object") throw new Error("Resposta de autenticação inválida");
+    const data = payload as Record<string, unknown>;
+    const accessToken = data.accessToken ?? data.access_token;
+    const expiresIn = data.expiresIn ?? data.expires_in;
+    if (typeof accessToken !== "string" || !accessToken || typeof expiresIn !== "number" || expiresIn <= 0) throw new Error("Resposta de autenticação inválida");
+    this.token = { accessToken, expiresAt: Date.now() + expiresIn * 1000 };
+    return accessToken;
+  }
+
+  private async request<T>(operation: string, path: string, init: RequestInit = {}, retry = true): Promise<T> {
+    const response = await this.fetcher(`${API_ROOT}${path}`, {
+      ...init,
+      headers: { accept: "application/json", Authorization: `Bearer ${await this.accessToken()}`, ...init.headers },
+    });
+    if (response.status === 401 && retry) {
+      this.token = null;
+      return this.request<T>(operation, path, init, false);
+    }
+    if (!response.ok) throw new IfoodApiError(response.status, operation);
+    if (response.status === 202 || response.status === 204) return undefined as T;
+    return response.json() as Promise<T>;
+  }
+
+  pollOrders(): Promise<{ events: IfoodOfficialEvent[] }> {
+    return this.request("poll orders", "/order/v1.0/orders:polling");
+  }
+
+  acknowledgeEvents(ids: string[]): Promise<void> {
+    if (!ids.length) return Promise.resolve();
+    return this.request("acknowledge events", "/order/v1.0/orders:acknowledgment", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acknowledgedEventIds: ids }),
+    });
+  }
+
+  getOrder<T = unknown>(id: string): Promise<T> {
+    return this.request("get order", `/order/v1.0/orders/${encodeURIComponent(id)}`);
+  }
+
+  confirmOrder(id: string): Promise<void> {
+    return this.request("confirm order", `/order/v1.0/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" });
+  }
+
+  startPreparation(id: string): Promise<void> {
+    return this.request("start preparation", `/order/v1.0/orders/${encodeURIComponent(id)}/startPreparation`, { method: "POST" });
+  }
+
+  readyToPickup(id: string): Promise<void> {
+    return this.request("ready to pickup", `/order/v1.0/orders/${encodeURIComponent(id)}/readyToPickup`, { method: "POST" });
+  }
+
+  dispatch(id: string): Promise<void> {
+    return this.request("dispatch", `/order/v1.0/orders/${encodeURIComponent(id)}/dispatch`, { method: "POST" });
+  }
+}
