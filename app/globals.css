@@ -366,6 +366,10 @@ select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px
 .ingredient-option-chip button{width:18px;height:18px;border:0;background:transparent;color:inherit;display:grid;place-items:center;cursor:pointer;opacity:.75}
 .ingredient-option-chip button:hover{opacity:1}
 .ingredient-option-chip button svg{width:11px}
+.ingredient-option-chip button.secondary{width:auto;height:auto;padding:5px 8px;display:inline-flex;font-size:10px}
+.ingredient-option-chip.editing{border-radius:10px;flex-wrap:wrap;padding:8px}
+.ingredient-option-chip.editing input{min-height:30px;min-width:120px;border:1px solid var(--line);border-radius:6px;padding:4px 7px;font-size:11px}
+.ingredient-option-chip.editing .money-input input{min-width:70px;width:75px}
 .ingredient-option-create{display:grid;grid-template-columns:1fr 110px auto;gap:8px}
 .ingredient-option-create input{width:100%;min-height:36px;border:1px solid var(--line);border-radius:8px;background:#fffefa;color:var(--ink);padding:8px 10px;outline:none;font-size:11px}
 .ingredient-group-create{display:grid;grid-template-columns:1fr 70px 70px auto;gap:8px;align-items:end;padding-top:6px;border-top:1px dashed #ddd5c7}

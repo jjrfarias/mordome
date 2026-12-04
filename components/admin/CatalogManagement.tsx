@@ -376,6 +376,15 @@ function IngredientGroupsPanel({ productId }: { productId: string }) {
 function IngredientGroupRow({ group, saving, onAct }: { group: IngredientGroup; saving: boolean; onAct: (body: Record<string, unknown>) => Promise<boolean> }) {
   const [optionName, setOptionName] = useState("");
   const [optionPrice, setOptionPrice] = useState("0,00");
+  const [editingOptionId, setEditingOptionId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPrice, setEditPrice] = useState("");
+  const editAmount = parseMoney(editPrice);
+  const saveOption = async (option: IngredientOption) => {
+    if (!editName.trim() || !Number.isFinite(editAmount) || editAmount < 0 || saving) return;
+    const ok = await onAct({ action: "UPDATE_OPTION", groupId: group.id, optionId: option.id, name: editName.trim(), priceDelta: editAmount, active: option.active });
+    if (ok) setEditingOptionId(null);
+  };
   const addOption = async () => {
     const priceDelta = Number(optionPrice.replace(",", "."));
     if (optionName.trim().length < 1 || !Number.isFinite(priceDelta) || priceDelta < 0) return;
@@ -392,8 +401,16 @@ function IngredientGroupRow({ group, saving, onAct }: { group: IngredientGroup; 
     </div>
     <div className="ingredient-option-list">
       {group.options.length === 0 && <span className="ingredient-groups-empty">Nenhuma opção ainda.</span>}
-      {group.options.map(option => <div className="ingredient-option-chip" key={option.id}>
-        <span>{option.name}{option.priceDelta > 0 ? ` +${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(option.priceDelta)}` : ""}</span>
+      {group.options.map(option => <div className={`ingredient-option-chip${editingOptionId === option.id ? " editing" : ""}`} key={option.id}>
+        {editingOptionId === option.id ? <>
+          <input aria-label="Nome do adicional" value={editName} maxLength={60} onChange={event => setEditName(event.target.value)} />
+          <div className="money-input compact"><span>R$</span><input aria-label="Preço do adicional" inputMode="decimal" value={editPrice} onChange={event => setEditPrice(event.target.value)} /></div>
+          <button type="button" className="secondary" disabled={saving || !editName.trim() || !Number.isFinite(editAmount) || editAmount < 0} onClick={() => void saveOption(option)}>Salvar</button>
+          <button type="button" className="secondary" disabled={saving} onClick={() => setEditingOptionId(null)}>Cancelar</button>
+        </> : <>
+          <span>{option.name}{option.priceDelta > 0 ? ` +${formatMoney(option.priceDelta)}` : ""}</span>
+          <button type="button" className="secondary" disabled={saving} onClick={() => { setEditingOptionId(option.id); setEditName(option.name); setEditPrice(option.priceDelta.toFixed(2).replace(".", ",")); }}>Editar</button>
+        </>}
         <button type="button" aria-label={option.active ? "Desativar opção" : "Ativar opção"} disabled={saving} onClick={() => void onAct({ action: "UPDATE_OPTION", groupId: group.id, optionId: option.id, name: option.name, priceDelta: option.priceDelta, active: !option.active })}>{option.active ? <Check /> : <X />}</button>
         <button type="button" aria-label="Remover opção" disabled={saving} onClick={() => void onAct({ action: "DELETE_OPTION", groupId: group.id, optionId: option.id })}><Trash2 /></button>
       </div>)}
