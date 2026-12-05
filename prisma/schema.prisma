@@ -162,6 +162,7 @@ enum AuditAction {
 }
 
 model User {
+  food99OfficialLinks NinetyNineOfficialStoreLink[]
   receiptBatchesCreated ReceiptBatch[] @relation("ReceiptBatchCreated")
   receiptBatchesReversed ReceiptBatch[] @relation("ReceiptBatchReversed")
   id             String                   @id @default(cuid())
@@ -329,6 +330,7 @@ model Organization {
 }
 
 model Establishment {
+  food99OfficialLink NinetyNineOfficialStoreLink?
   tvConfig TvConfig?
   tvMedia TvMedia[]
   tvStoryPreferences TvStoryPreference[]
@@ -552,6 +554,23 @@ model NinetyNineOfficialEvent {
 
   @@index([appShopId, processedAt, receivedAt])
   @@index([orderId, occurredAt])
+}
+
+model NinetyNineOfficialStoreLink {
+  id               String        @id @default(cuid())
+  establishmentId  String        @unique
+  appId            String
+  appShopId        String
+  providerStoreId  String?
+  confirmationMode String        @default("MANUAL")
+  active           Boolean       @default(false)
+  operatorId       String
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  establishment    Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
+  operator         User          @relation(fields: [operatorId], references: [id], onDelete: Restrict)
+
+  @@unique([appId, appShopId])
 }
 
 
