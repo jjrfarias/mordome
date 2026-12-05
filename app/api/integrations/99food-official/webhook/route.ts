@@ -1,6 +1,8 @@
 import { Prisma } from "@/generated/prisma/client";
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { id99FoodDelivery, parse99FoodEvent, signed99FoodAppIds } from "@/lib/99food-official-webhook";
+import { process99FoodEvent } from "@/lib/99food-official-processing";
 
 export const runtime = "nodejs";
 
@@ -23,11 +25,16 @@ export async function POST(request: Request) {
   catch { return errorResponse("Evento inválido.", 400); }
   if (!signedAppIds.includes(event.appId)) return errorResponse("Aplicativo inválido.", 403);
   try {
+    const eventId = id99FoodDelivery(body);
     await db.ninetyNineOfficialEvent.create({ data: {
-      id: id99FoodDelivery(body), appId: event.appId, appShopId: event.appShopId,
+      id: eventId, appId: event.appId, appShopId: event.appShopId,
       orderId: event.orderId, type: event.type, occurredAt: event.occurredAt,
       payload: event.payload as Prisma.InputJsonValue,
     } });
+    if (event.type === "orderNew" || event.type === "orderConfirm") after(async () => {
+      try { await process99FoodEvent(db, eventId); }
+      catch { console.error({ event: "99food_official_processing_failed", eventId }); }
+    });
     return ack();
   } catch (cause) {
     if (cause instanceof Prisma.PrismaClientKnownRequestError && cause.code === "P2002") return ack();
