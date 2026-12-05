@@ -3,7 +3,7 @@ import test from "node:test";
 import { normalize99FoodOrder } from "../lib/99food-official-order.ts";
 
 const sample = () => ({ data: { order_id: "5764705444488613079", order_info: {
-  order_id: "5764705444488613079", order_index: 27, status: 100, delivery_type: 2,
+  order_id: "5764705444488613079", order_index: 27, status: 200, delivery_type: 2,
   shop: { shop_name: "Loja de teste", app_shop_id: "9900002" },
   receive_address: { first_name: "Cliente", last_name: "Teste", poi_address: "Rua Exemplo, 10" },
   price: { order_price: 10100 }, remark: "Sem cebola",
@@ -29,4 +29,10 @@ test("99Food oficial rejeita outra loja e divergência financeira", () => {
   const wrongTotal = sample();
   wrongTotal.data.order_info.price.order_price = 10000;
   assert.throws(() => normalize99FoodOrder(wrongTotal, "9900002"), /não conferem/);
+});
+
+test("99Food oficial não envia pedido novo sem aceite à cozinha", () => {
+  const pending = sample();
+  pending.data.order_info.status = 100;
+  assert.throws(() => normalize99FoodOrder(pending, "9900002"), /somente pedidos aceitos/);
 });

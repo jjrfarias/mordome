@@ -28,6 +28,7 @@ const orderInfo = z.object({
 export function normalize99FoodOrder(payload: unknown, appShopId: string) {
   const envelope = z.object({ data: z.object({ order_id: z.string().regex(/^\d{10,24}$/), order_info: orderInfo }) }).parse(payload);
   const order = envelope.data.order_info;
+  if (order.status !== 200) throw new Error("Importe na cozinha somente pedidos aceitos pela 99Food.");
   if (order.order_id !== envelope.data.order_id || order.shop.app_shop_id !== appShopId) throw new Error("Pedido e loja divergentes no evento da 99Food.");
   const lineTotal = order.order_items.reduce((sum, entry) => sum + entry.total_price, 0);
   if (lineTotal !== order.price.order_price) throw new Error("Itens não conferem com o total da 99Food.");
