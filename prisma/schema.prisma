@@ -537,6 +537,24 @@ model EstablishmentIntegration {
   @@unique([establishmentId, category])
 }
 
+// Webhooks da API oficial 99Food. O ID é o hash do corpo bruto recebido,
+// permitindo reconhecer reentregas sem arredondar IDs de 64 bits.
+model NinetyNineOfficialEvent {
+  id          String   @id
+  appId       String
+  appShopId   String
+  orderId     String?
+  type        String
+  occurredAt  DateTime
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+  payload     Json
+
+  @@index([appShopId, processedAt, receivedAt])
+  @@index([orderId, occurredAt])
+}
+
+
 model PreparationStation {
   id              String               @id @default(cuid())
   establishmentId String
