@@ -17,6 +17,8 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
   const [testOrderId, setTestOrderId] = useState("");
   const [preview, setPreview] = useState<{ displayId: string; items: { name: string; quantity: number; details: string }[]; orderAmountCents: number; benefitsCents: number; deliveryFeeCents: number } | null>(null);
   const [testing, setTesting] = useState(false);
+  const [pending, setPending] = useState<{ eventId: string; orderId: string; displayId: string; receivedAt: string; customerName: string; items: string[]; totalCents: number; pendingCents: number }[]>([]);
+  const [confirming, setConfirming] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -36,6 +38,32 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
     })(); });
     return () => { cancelled = true; };
   }, [establishmentId]);
+
+  useEffect(() => {
+    if (!link?.active || link.confirmationMode !== "MANUAL") return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/admin/ifood-official/pending", { cache: "no-store" });
+        const data = await response.json();
+        if (response.ok && !cancelled) setPending(data.orders ?? []);
+      } catch { /* The next refresh can recover from a transient failure. */ }
+    };
+    void refresh();
+    const interval = setInterval(() => void refresh(), 15_000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [link?.active, link?.confirmationMode]);
+
+  const confirmPending = async (eventId: string) => {
+    setConfirming(eventId); setError("");
+    try {
+      const response = await fetch("/api/admin/ifood-official/pending", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ eventId }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível confirmar o pedido.");
+      setPending(current => current.filter(order => order.eventId !== eventId));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível confirmar o pedido."); }
+    finally { setConfirming(""); }
+  };
 
   const save = async () => {
     setSaving(true); setError("");
@@ -87,6 +115,15 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
         <label className="field"><span>ID de um pedido de teste do iFood</span><input value={testOrderId} onChange={event => setTestOrderId(event.target.value)} placeholder="UUID do pedido gerado no portal" /></label>
         <button type="button" className="secondary" disabled={testing || !testOrderId.trim()} onClick={() => void previewOrder()}>{testing ? "Conferindo…" : "Conferir pedido de teste"}</button>
         {preview && <div role="status"><strong>Pedido #{preview.displayId}</strong><p>{preview.items.map(item => `${item.quantity}× ${item.name}${item.details ? ` (${item.details})` : ""}`).join("; ")}</p><p>Entrega: R$ {(preview.deliveryFeeCents / 100).toFixed(2)} · Benefícios: R$ {(preview.benefitsCents / 100).toFixed(2)} · Total: R$ {(preview.orderAmountCents / 100).toFixed(2)}</p></div>}
+      </div>}
+      {link?.active && link.confirmationMode === "MANUAL" && <div className="integration-config-fields">
+        <h3>Pedidos aguardando confirmação</h3>
+        {pending.length === 0 ? <p>Nenhum pedido pendente agora.</p> : pending.map(order => <div key={order.eventId}>
+          <span>Pedido #{order.displayId} · {order.customerName} · recebido {new Date(order.receivedAt).toLocaleTimeString("pt-BR")}</span>
+          <p>{order.items.join("; ")}</p>
+          <p>Total: R$ {(order.totalCents / 100).toFixed(2)} · pendente: R$ {(order.pendingCents / 100).toFixed(2)}</p>
+          <button type="button" className="secondary" disabled={Boolean(confirming)} onClick={() => void confirmPending(order.eventId)}>{confirming === order.eventId ? "Confirmando…" : "Confirmar no iFood"}</button>
+        </div>)}
       </div>}
       {error && <div className="auth-error" role="alert">{error}</div>}
       <p>O vínculo apenas identifica a loja. Pedidos automáticos serão liberados depois do teste completo de pedido, pagamento e cozinha.</p>

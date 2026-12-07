@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { processIfoodOfficialEvent } from "../lib/ifood-official-processing.ts";
+
+const merchantId = "00000000-0000-4000-8000-000000000096";
+const orderId = "00000000-0000-4000-8000-000000000014";
+const order = {
+  id: orderId, displayId: "1234", category: "FOOD", orderType: "TAKEOUT", orderTiming: "IMMEDIATE", isTest: true,
+  merchant: { id: merchantId, name: "Loja teste" }, customer: { name: "Cliente teste" },
+  items: [{ name: "Pastel", quantity: 1, totalPrice: 20 }],
+  total: { subTotal: 20, deliveryFee: 0, benefits: 0, additionalFees: 0, orderAmount: 20 },
+  payments: { prepaid: 20, pending: 0 },
+};
+
+const previousId = process.env.IFOOD_CLIENT_ID;
+const previousSecret = process.env.IFOOD_CLIENT_SECRET;
+after(() => {
+  if (previousId === undefined) delete process.env.IFOOD_CLIENT_ID; else process.env.IFOOD_CLIENT_ID = previousId;
+  if (previousSecret === undefined) delete process.env.IFOOD_CLIENT_SECRET; else process.env.IFOOD_CLIENT_SECRET = previousSecret;
+});
+
+test("automatic iFood order is confirmed but waits for provider CFM before kitchen import", async t => {
+  process.env.IFOOD_CLIENT_ID = "test-id";
+  process.env.IFOOD_CLIENT_SECRET = "test-secret";
+  const paths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    paths.push(url);
+    if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "test-token", expiresIn: 3600 });
+    if (url.endsWith(`/orders/${orderId}`)) return Response.json(order);
+    if (url.endsWith(`/orders/${orderId}/confirm`)) return new Response(null, { status: 202 });
+    throw new Error("unexpected request");
+  });
+  let updated = false;
+  const db = {
+    ifoodOfficialEvent: {
+      findUnique: async () => ({ id: "event-1", merchantId, orderId, code: "PLC", fullCode: "PLACED", occurredAt: new Date(), processedAt: null }),
+      update: async () => { updated = true; },
+    },
+    ifoodMerchantLink: { findUnique: async () => ({ merchantId, establishmentId: "store-1", operatorId: "operator-1", active: true, confirmationMode: "AUTOMATIC" }) },
+  };
+  const result = await processIfoodOfficialEvent(db as never, "event-1");
+  assert.deepEqual(result, { processed: true, confirmed: true });
+  assert.equal(updated, true);
+  assert.equal(paths.filter(path => path.endsWith("/confirm")).length, 1);
+});
+
+test("manual iFood order is not confirmed by the webhook worker", async () => {
+  const db = {
+    ifoodOfficialEvent: { findUnique: async () => ({ id: "event-2", merchantId, orderId, code: "PLC", fullCode: "PLACED", occurredAt: new Date(), processedAt: null }) },
+    ifoodMerchantLink: { findUnique: async () => ({ merchantId, active: true, confirmationMode: "MANUAL" }) },
+  };
+  assert.deepEqual(await processIfoodOfficialEvent(db as never, "event-2"), { processed: false });
+});
