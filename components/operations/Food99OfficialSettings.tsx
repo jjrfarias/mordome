@@ -44,7 +44,7 @@ export function Food99OfficialSettings({ onClose, onToast }: { onClose: () => vo
       <label className="field"><span>Confirmação de pedidos desta unidade</span><select value={link.confirmationMode} disabled={!canManage || saving} onChange={event => void changeMode(event.target.value as StoreLink["confirmationMode"])}>
         <option value="MANUAL">Com confirmação da equipe</option><option value="AUTOMATIC">Automática</option>
       </select></label>
-      <p>O modo automático só confirma pedidos quando o vínculo estiver ativo. Pedidos aceitos entram na cozinha após validação da 99Food.</p>
+      <p>No modo manual, a equipe libera a comanda para a cozinha; se a aceitação automática estiver ligada no Gestor da 99Food, o pedido já estará aceito lá. No modo automático, o Mordomê confirma pedidos novos e envia os aceitos à cozinha.</p>
     </>}
   </section>;
 }

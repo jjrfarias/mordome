@@ -21,14 +21,14 @@ export async function POST(request: Request) {
       { type: "orderNew", occurredAt: { gt: new Date(Date.now() - 300_000) } },
       { type: "orderConfirm", occurredAt: { gt: new Date(Date.now() - 7 * 86_400_000) } },
     ],
-  }, select: { id: true, type: true, appId: true, appShopId: true }, orderBy: { receivedAt: "asc" }, take: 50 });
-  const links = await db.ninetyNineOfficialStoreLink.findMany({ where: { active: true }, select: { appId: true, appShopId: true, confirmationMode: true } });
-  const allowed = new Set(links.filter(link => link.confirmationMode === "AUTOMATIC").map(link => `${link.appId}:${link.appShopId}`));
-  const accepted = new Set(links.map(link => `${link.appId}:${link.appShopId}`));
+  }, select: { id: true, type: true, appId: true, appShopId: true, occurredAt: true }, orderBy: { receivedAt: "asc" }, take: 50 });
+  const links = await db.ninetyNineOfficialStoreLink.findMany({ where: { active: true, activatedAt: { not: null } }, select: { appId: true, appShopId: true, confirmationMode: true, activatedAt: true } });
+  const allowed = new Map(links.filter(link => link.confirmationMode === "AUTOMATIC").map(link => [`${link.appId}:${link.appShopId}`, link.activatedAt!]));
   let processed = 0, failed = 0;
   for (const event of events) {
     const key = `${event.appId}:${event.appShopId}`;
-    if (!accepted.has(key) || (event.type === "orderNew" && !allowed.has(key))) continue;
+    const activatedAt = allowed.get(key);
+    if (!activatedAt || event.occurredAt < activatedAt) continue;
     try {
       const result = await process99FoodEvent(db, event.id);
       if (result.processed) processed++;

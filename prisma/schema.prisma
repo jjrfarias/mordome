@@ -564,6 +564,7 @@ model NinetyNineOfficialStoreLink {
   providerStoreId  String?
   confirmationMode String        @default("MANUAL")
   active           Boolean       @default(false)
+  activatedAt      DateTime?
   operatorId       String
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt

@@ -7,12 +7,18 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session?.canOperateDelivery) return Response.json({ error: "Acesso negado." }, { status: 403 });
   const link = await db.ninetyNineOfficialStoreLink.findUnique({ where: { establishmentId: session.establishment.id } });
-  if (!link?.active || link.confirmationMode !== "MANUAL") return Response.json({ orders: [] });
+  if (!link?.active || !link.activatedAt || link.confirmationMode !== "MANUAL") return Response.json({ orders: [] });
   const events = await db.ninetyNineOfficialEvent.findMany({ where: {
-    appId: link.appId, appShopId: link.appShopId, type: "orderNew", processedAt: null,
-    occurredAt: { gt: new Date(Date.now() - 300_000) }, orderId: { not: null },
-  }, select: { id: true, orderId: true, occurredAt: true }, orderBy: { occurredAt: "asc" }, take: 50 });
-  return Response.json({ orders: events });
+    appId: link.appId, appShopId: link.appShopId, processedAt: null,
+    OR: [
+      { type: "orderNew", occurredAt: { gt: new Date(Math.max(link.activatedAt.getTime(), Date.now() - 300_000)) } },
+      { type: "orderConfirm", occurredAt: { gte: link.activatedAt } },
+    ], orderId: { not: null },
+  }, select: { id: true, orderId: true, type: true, occurredAt: true }, orderBy: { occurredAt: "desc" }, take: 50 });
+  const byOrder = new Map<string, typeof events[number]>();
+  for (const event of events) if (event.orderId && !byOrder.has(event.orderId)) byOrder.set(event.orderId, event);
+  const orders = [...byOrder.values()];
+  return Response.json({ orders });
 }
 
 export async function POST(request: Request) {
@@ -23,7 +29,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return Response.json({ error: "Pedido inválido." }, { status: 400 });
   const link = await db.ninetyNineOfficialStoreLink.findUnique({ where: { establishmentId: session.establishment.id } });
   const event = await db.ninetyNineOfficialEvent.findUnique({ where: { id: parsed.data.eventId } });
-  if (!link?.active || link.confirmationMode !== "MANUAL" || !event || event.type !== "orderNew" ||
+  if (!link?.active || !link.activatedAt || link.confirmationMode !== "MANUAL" || !event || !["orderNew", "orderConfirm"].includes(event.type) || event.occurredAt < link.activatedAt ||
       event.appId !== link.appId || event.appShopId !== link.appShopId || !event.orderId) {
     return Response.json({ error: "Pedido indisponível para esta unidade." }, { status: 409 });
   }

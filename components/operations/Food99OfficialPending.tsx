@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-type Pending = { id: string; orderId: string; occurredAt: string };
+type Pending = { id: string; orderId: string; type: "orderNew" | "orderConfirm"; occurredAt: string };
 
 export function Food99OfficialPending({ onImported, onToast }: { onImported: () => Promise<void>; onToast: (message: string) => void }) {
   const [orders, setOrders] = useState<Pending[]>([]);
@@ -30,7 +30,7 @@ export function Food99OfficialPending({ onImported, onToast }: { onImported: () 
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "A 99Food não confirmou o pedido.");
-      await load(); await onImported(); onToast("Pedido confirmado na 99Food e enviado à cozinha.");
+      await load(); await onImported(); onToast("Pedido 99Food enviado à cozinha.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao confirmar pedido."); }
     finally { setBusy(null); }
   }
@@ -38,11 +38,11 @@ export function Food99OfficialPending({ onImported, onToast }: { onImported: () 
   if (!orders.length && !error) return null;
   return <section className="panel" aria-label="Pedidos 99Food aguardando confirmação">
     <h2>99Food · aguardando confirmação</h2>
-    <p>Confirme cada pedido em até 5 minutos. O aceite será enviado à 99Food antes da comanda entrar na cozinha.</p>
+    <p>Pedidos novos precisam ser aceitos na 99Food em até 5 minutos. Se a loja aceitar automaticamente no Gestor, confirme aqui antes de enviar a comanda à cozinha.</p>
     {error && <div className="auth-error">{error}</div>}
     {orders.map(order => <div key={order.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "8px 0" }}>
       <span>Pedido #{order.orderId} · recebido às {new Date(order.occurredAt).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}</span>
-      <button className="primary" disabled={Boolean(busy)} onClick={() => void confirm(order.id)}>Confirmar na 99Food</button>
+      <button className="primary" disabled={Boolean(busy)} onClick={() => void confirm(order.id)}>{order.type === "orderConfirm" ? "Enviar à cozinha" : "Confirmar na 99Food"}</button>
     </div>)}
   </section>;
 }

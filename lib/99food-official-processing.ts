@@ -1,9 +1,9 @@
-import type { PrismaClient } from "@/generated/prisma/client";
-import { get99FoodAuthToken, confirm99FoodOrder, get99FoodOrderDetail } from "./99food-official-api";
-import { normalize99FoodOrder } from "./99food-official-order";
-import { importIfoodOrder } from "./ifood-import-service";
+import type { PrismaClient } from "../generated/prisma/client.ts";
+import { get99FoodAuthToken, confirm99FoodOrder, get99FoodOrderDetail } from "./99food-official-api.ts";
+import { normalize99FoodOrder } from "./99food-official-order.ts";
+import { importIfoodOrder } from "./ifood-import-service.ts";
 
-type Link = { appId: string; appShopId: string; establishmentId: string; operatorId: string; confirmationMode: string; active: boolean };
+type Link = { appId: string; appShopId: string; establishmentId: string; operatorId: string; confirmationMode: string; active: boolean; activatedAt: Date | null };
 const tokenCache = new Map<string, { token: string; expiresAt: Date }>();
 const tokenRequests = new Map<string, Promise<string>>();
 
@@ -30,8 +30,8 @@ export async function process99FoodEvent(db: PrismaClient, eventId: string, manu
   const event = await db.ninetyNineOfficialEvent.findUnique({ where: { id: eventId } });
   if (!event?.orderId || event.processedAt || !["orderNew", "orderConfirm"].includes(event.type)) return { processed: false };
   const link = await db.ninetyNineOfficialStoreLink.findUnique({ where: { appId_appShopId: { appId: event.appId, appShopId: event.appShopId } } });
-  if (!link?.active) return { processed: false };
-  if (event.type === "orderNew" && link.confirmationMode === "MANUAL" && !manualConfirmation) return { processed: false };
+  if (!link?.active || !link.activatedAt || event.occurredAt < link.activatedAt) return { processed: false };
+  if (link.confirmationMode === "MANUAL" && !manualConfirmation) return { processed: false };
   if (event.type === "orderNew" && Date.now() - event.occurredAt.getTime() >= 300_000) throw new Error("Prazo de confirmação da 99Food expirou.");
 
   const authToken = await storeToken(link);
