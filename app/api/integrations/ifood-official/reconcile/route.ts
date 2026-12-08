@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { processIfoodOfficialEvent } from "@/lib/ifood-official-processing";
+import { acknowledgeIfoodOfficialEvents } from "@/lib/ifood-official-acknowledgment";
 
 export const runtime = "nodejs";
 export const maxDuration = 55;
@@ -14,6 +15,13 @@ function authorized(request: Request) {
 
 export async function POST(request: Request) {
   if (!authorized(request)) return Response.json({ error: "Acesso negado." }, { status: 401 });
+  const unacknowledged = await db.ifoodOfficialEvent.findMany({
+    where: { acknowledgedAt: null }, select: { id: true },
+    orderBy: { receivedAt: "asc" }, take: 200,
+  });
+  let acknowledged = 0, acknowledgmentFailed = false;
+  try { acknowledged = await acknowledgeIfoodOfficialEvents(db, unacknowledged.map(event => event.id)); }
+  catch { acknowledgmentFailed = true; console.error({ event: "ifood_reconcile_acknowledgment_failed" }); }
   const events = await db.ifoodOfficialEvent.findMany({ where: {
     processedAt: null, OR: [
       { code: { in: ["PLC", "CFM"] } },
@@ -30,5 +38,5 @@ export async function POST(request: Request) {
     try { if ((await processIfoodOfficialEvent(db, event.id)).processed) processed++; }
     catch { failed++; console.error({ event: "ifood_reconcile_failed", eventId: event.id }); }
   }
-  return Response.json({ processed, failed });
+  return Response.json({ acknowledged, acknowledgmentFailed, processed, failed });
 }

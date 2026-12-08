@@ -567,10 +567,12 @@ model IfoodOfficialEvent {
   category    String?
   occurredAt  DateTime
   receivedAt  DateTime @default(now())
+  acknowledgedAt DateTime?
   processedAt DateTime?
   payload     Json
 
   @@index([merchantId, processedAt, receivedAt])
+  @@index([acknowledgedAt, receivedAt])
   @@index([orderId, occurredAt])
 }
 

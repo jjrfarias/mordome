@@ -3,6 +3,7 @@ import { ifoodOfficialEventSchema, verifyIfoodWebhookSignature } from "@/lib/ifo
 import { Prisma } from "@/generated/prisma/client";
 import { after } from "next/server";
 import { processIfoodOfficialEvent } from "@/lib/ifood-official-processing";
+import { acknowledgeIfoodOfficialEvents } from "@/lib/ifood-official-acknowledgment";
 
 export const runtime = "nodejs";
 
@@ -34,13 +35,21 @@ export async function POST(request: Request) {
       occurredAt: new Date(event.data.createdAt),
       payload: event.data as Prisma.InputJsonValue,
     } });
-    if (["PLC", "PLACED", "CFM", "CONFIRMED"].includes(event.data.fullCode ?? event.data.code)) after(async () => {
-      try { await processIfoodOfficialEvent(db, event.data.id); }
-      catch { console.error({ event: "ifood_official_processing_failed", eventId: event.data.id }); }
+    after(async () => {
+      try { await acknowledgeIfoodOfficialEvents(db, [event.data.id]); }
+      catch { console.error({ event: "ifood_official_acknowledgment_failed", eventId: event.data.id }); }
+      if (["PLC", "PLACED", "CFM", "CONFIRMED"].includes(event.data.fullCode ?? event.data.code)) {
+        try { await processIfoodOfficialEvent(db, event.data.id); }
+        catch { console.error({ event: "ifood_official_processing_failed", eventId: event.data.id }); }
+      }
     });
     return new Response(null, { status: 202 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      after(async () => {
+        try { await acknowledgeIfoodOfficialEvents(db, [event.data.id]); }
+        catch { console.error({ event: "ifood_official_acknowledgment_failed", eventId: event.data.id }); }
+      });
       return new Response(null, { status: 202 });
     }
     console.error({ event: "ifood_official_event_store_failed" });

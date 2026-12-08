@@ -55,7 +55,7 @@ export class IfoodOfficialApi {
   }
 
   private async accessToken(): Promise<string> {
-    if (this.token && Date.now() < this.token.expiresAt - 60_000) return this.token.accessToken;
+    if (this.token && Date.now() < this.token.expiresAt) return this.token.accessToken;
     const form = new URLSearchParams({ grantType: "client_credentials", clientId: this.credentials.clientId, clientSecret: this.credentials.clientSecret });
     const response = await this.fetcher(`${API_ROOT}/authentication/v1.0/oauth/token`, {
       method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" }, body: form,
@@ -117,10 +117,10 @@ export class IfoodOfficialApi {
   }
 
   readyToPickup(id: string): Promise<void> {
-    return this.request("ready to pickup", `/order/v1.0/orders/${encodeURIComponent(id)}/readyToPickup`, { method: "POST" });
+    return this.request("ready to pickup", `/order/v1.0/orders/${encodeURIComponent(id)}/readyToPickup`, { method: "PUT" });
   }
 
   dispatch(id: string): Promise<void> {
-    return this.request("dispatch", `/order/v1.0/orders/${encodeURIComponent(id)}/dispatch`, { method: "POST" });
+    return this.request("dispatch", `/order/v1.0/orders/${encodeURIComponent(id)}/dispatch`, { method: "PUT" });
   }
 }

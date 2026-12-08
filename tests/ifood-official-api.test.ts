@@ -51,3 +51,18 @@ test("merchant verification uses the official merchant endpoint", async () => {
   assert.deepEqual(await api.getMerchant("merchant-1"), { id: "merchant-1", name: "Loja teste" });
   assert.equal(paths.length, 2);
 });
+
+test("delivery status uses the documented PUT endpoints", async () => {
+  const requests: { url: string; method?: string }[] = [];
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
+    requests.push({ url, method: init?.method });
+    return new Response(null, { status: 202 });
+  }) as typeof fetch;
+  const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
+  await api.readyToPickup("order-1");
+  await api.dispatch("order-1");
+  assert.deepEqual(requests.map(request => [request.url.split("/").at(-1), request.method]), [
+    ["readyToPickup", "PUT"], ["dispatch", "PUT"],
+  ]);
+});
