@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     after(async () => {
       try { await acknowledgeIfoodOfficialEvents(db, [event.data.id]); }
       catch { console.error({ event: "ifood_official_acknowledgment_failed", eventId: event.data.id }); }
-      if (["PLC", "PLACED", "CFM", "CONFIRMED"].includes(event.data.fullCode ?? event.data.code)) {
+      if (["PLC", "PLACED", "CFM", "CONFIRMED", "CAN", "CANCELLED"].includes(event.data.fullCode ?? event.data.code)) {
         try { await processIfoodOfficialEvent(db, event.data.id); }
         catch { console.error({ event: "ifood_official_processing_failed", eventId: event.data.id }); }
       }

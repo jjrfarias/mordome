@@ -36,7 +36,7 @@ export function marketplaceLabel(provider?: string) { return provider === "FOOD9
 export function ifoodRequestId(externalId: string, provider?: string) { return `${provider === "FOOD99" ? "99food" : "ifood"}:${externalId.toLowerCase()}`; }
 export function ifoodMetadata(value: unknown) {
   const official = ifoodOfficialStoredSchema.safeParse(value);
-  if (official.success) return { displayId: official.data.displayId, payment: official.data.pendingCents > 0 ? "PAY_ON_DELIVERY" as const : "PAID_ONLINE" as const, subtotalCents: official.data.orderAmountCents };
+  if (official.success) return { displayId: official.data.displayId, payment: official.data.pendingCents > 0 ? "PAY_ON_DELIVERY" as const : "PAID_ONLINE" as const, subtotalCents: official.data.orderAmountCents, official: true };
   const parsed = ifoodCaptureSchema.safeParse(value);
   return parsed.success ? { displayId: parsed.data.displayId, payment: parsed.data.payment, subtotalCents: parsed.data.subtotalCents } : null;
 }

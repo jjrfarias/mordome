@@ -51,3 +51,36 @@ test("manual iFood order is not confirmed by the webhook worker", async () => {
   };
   assert.deepEqual(await processIfoodOfficialEvent(db as never, "event-2"), { processed: false });
 });
+
+test("provider cancellation closes the matching imported order once", async () => {
+  const changes: string[] = [];
+  const db = {
+    ifoodOfficialEvent: { findUnique: async () => ({ id: "cancel-1", merchantId, orderId, code: "CAN", fullCode: "CANCELLED", processedAt: null }) },
+    ifoodMerchantLink: { findUnique: async () => ({ merchantId, establishmentId: "store-1", operatorId: "operator-1", active: true }) },
+    $transaction: async (work: (tx: unknown) => Promise<unknown>) => work({
+      deliveryOrder: {
+        findUnique: async () => ({ id: "local-1", origin: "IFOOD", status: "PREPARING", kitchenOrderId: null }),
+        update: async () => { changes.push("cancelled-local"); },
+      },
+      establishment: { findUnique: async () => ({ organizationId: "org-1" }) },
+      auditEvent: { create: async () => { changes.push("audited"); } },
+      ifoodOfficialEvent: { update: async () => { changes.push("processed-event"); } },
+    }),
+  };
+  assert.deepEqual(await processIfoodOfficialEvent(db as never, "cancel-1"), { processed: true, cancelled: true });
+  assert.deepEqual(changes, ["cancelled-local", "audited", "processed-event"]);
+});
+
+test("late confirmation never imports an order with a recorded cancellation", async () => {
+  let processed = false;
+  const db = {
+    ifoodOfficialEvent: {
+      findUnique: async () => ({ id: "confirm-1", merchantId, orderId, code: "CFM", fullCode: "CONFIRMED", processedAt: null }),
+      findFirst: async () => ({ id: "cancel-1" }),
+      update: async () => { processed = true; },
+    },
+    ifoodMerchantLink: { findUnique: async () => ({ merchantId, establishmentId: "store-1", operatorId: "operator-1", active: true }) },
+  };
+  assert.deepEqual(await processIfoodOfficialEvent(db as never, "confirm-1"), { processed: true, skippedCancelled: true });
+  assert.equal(processed, true);
+});

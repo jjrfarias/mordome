@@ -1,5 +1,6 @@
 import { isMarketplaceOrder } from "@/lib/ifood-import";
 import { ifoodMetadata } from "@/lib/ifood-import";
+import { ifoodOfficialStoredSchema } from "@/lib/ifood-official-order";
 import { requiresDelivery, type OrderFulfillment } from "@/lib/order-fulfillment";
 import { linkedKitchen, setKitchenStage } from "@/lib/delivery-kitchen";
 import { deliveryTransitionError, workflowMessages } from "@/lib/delivery-workflow";
@@ -218,6 +219,7 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`delivery:${data.orderId}`}))`;
       const current = await tx.deliveryOrder.findFirst({ where: { id: data.orderId, establishmentId: actor.establishment.id } });
       if (!current) throw new Error("INVALID_TRANSITION");
+      if (data.status === "CANCELLED" && current.origin === "IFOOD" && ifoodOfficialStoredSchema.safeParse(current.ifoodImport).success) throw new Error("IFOOD_OFFICIAL_CANCEL_REQUIRED");
       if (current.kitchenOrderId && await tx.order.findFirst({ where: { id: current.kitchenOrderId, tab: { table: { isCounter: false } } } })) throw new Error("INVALID_TRANSITION");
       const kitchen = await linkedKitchen(tx, actor.establishment.id, current.kitchenOrderId);
       const problem = deliveryTransitionError(current, data.status, kitchen?.status ?? null);
@@ -239,6 +241,7 @@ export async function POST(request: Request) {
     return Response.json({ order: { ...updated, items: [] } });
     } catch (error) {
       if (error instanceof Error && workflowMessages[error.message]) return Response.json({ error: workflowMessages[error.message] }, { status: 409 });
+      if (error instanceof Error && error.message === "IFOOD_OFFICIAL_CANCEL_REQUIRED") return Response.json({ error: "Solicite o cancelamento no iFood. O Mordomê atualizará o pedido quando receber o evento de cancelamento." }, { status: 409 });
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return Response.json({ error: "Pedido alterado por outra pessoa. Atualize e tente novamente." }, { status: 409 });
       throw error;
     }

@@ -2,6 +2,8 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { IfoodOfficialApi } from "./ifood-official-api.ts";
 import { importIfoodOfficialOrder } from "./ifood-official-import-service.ts";
 import { normalizeIfoodOfficialOrder } from "./ifood-official-order.ts";
+import { ifoodRequestId } from "./ifood-import.ts";
+import { setKitchenStage } from "./delivery-kitchen.ts";
 
 function api() {
   const clientId = process.env.IFOOD_CLIENT_ID;
@@ -16,6 +18,34 @@ export async function processIfoodOfficialEvent(db: PrismaClient, eventId: strin
   const link = await db.ifoodMerchantLink.findUnique({ where: { merchantId: event.merchantId } });
   if (!link?.active) return { processed: false };
   const code = event.fullCode || event.code;
+  if (code === "CAN" || code === "CANCELLED") {
+    const result = await db.$transaction(async tx => {
+      const order = await tx.deliveryOrder.findUnique({ where: {
+        establishmentId_clientRequestId: {
+          establishmentId: link.establishmentId, clientRequestId: ifoodRequestId(event.orderId, "IFOOD"),
+        },
+      } });
+      if (order?.origin === "IFOOD" && order.status !== "CANCELLED" && order.status !== "DELIVERED") {
+        await tx.deliveryOrder.update({ where: { id: order.id }, data: { status: "CANCELLED" } });
+        const establishment = await tx.establishment.findUnique({ where: { id: link.establishmentId }, select: { organizationId: true } });
+        if (!establishment) throw new Error("Unidade vinculada ao iFood não existe.");
+        if (order.kitchenOrderId) {
+          const kitchen = await setKitchenStage(tx, {
+            establishmentId: link.establishmentId, organizationId: establishment.organizationId, actorId: link.operatorId,
+          }, order.kitchenOrderId, "CANCELLED", "Cancelado no iFood");
+          if (kitchen) await tx.tab.updateMany({ where: { id: kitchen.tabId, status: "OPEN" }, data: { status: "CANCELLED", closedAt: new Date() } });
+        }
+        await tx.auditEvent.create({ data: {
+          organizationId: establishment.organizationId, establishmentId: link.establishmentId, actorId: link.operatorId,
+          action: "UPDATE", entityType: "DeliveryOrder", entityId: order.id,
+          reason: "Pedido cancelado no iFood", before: { status: order.status }, after: { status: "CANCELLED", eventId: event.id },
+        } });
+      }
+      await tx.ifoodOfficialEvent.update({ where: { id: event.id }, data: { processedAt: new Date() } });
+      return Boolean(order && order.origin === "IFOOD");
+    });
+    return { processed: true, cancelled: result };
+  }
   if (code === "PLC" || code === "PLACED") {
     if (link.confirmationMode !== "AUTOMATIC") return { processed: false };
     if (Date.now() - event.occurredAt.getTime() >= 8 * 60_000) throw new Error("Prazo de confirmação do iFood expirou.");
@@ -28,6 +58,14 @@ export async function processIfoodOfficialEvent(db: PrismaClient, eventId: strin
     return { processed: true, confirmed: true };
   }
   if (code === "CFM" || code === "CONFIRMED") {
+    const cancelled = await db.ifoodOfficialEvent.findFirst({ where: {
+      merchantId: event.merchantId, orderId: event.orderId,
+      OR: [{ code: "CAN" }, { fullCode: "CANCELLED" }],
+    }, select: { id: true } });
+    if (cancelled) {
+      await db.ifoodOfficialEvent.update({ where: { id: event.id }, data: { processedAt: new Date() } });
+      return { processed: true, skippedCancelled: true };
+    }
     const order = normalizeIfoodOfficialOrder(await api().getOrder(event.orderId));
     if (order.merchantId.toLowerCase() !== link.merchantId.toLowerCase() || order.externalId.toLowerCase() !== event.orderId.toLowerCase()) throw new Error("Pedido não pertence à loja vinculada.");
     const establishment = await db.establishment.findUnique({ where: { id: link.establishmentId }, select: { organizationId: true } });

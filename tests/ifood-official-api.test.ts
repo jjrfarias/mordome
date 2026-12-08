@@ -66,3 +66,20 @@ test("delivery status uses the documented PUT endpoints", async () => {
     ["readyToPickup", "PUT"], ["dispatch", "PUT"],
   ]);
 });
+
+test("cancellation uses provider reasons and only requests the selected code", async () => {
+  const calls: { url: string; method?: string; body?: BodyInit | null }[] = [];
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
+    calls.push({ url, method: init?.method, body: init?.body });
+    if (url.endsWith("/cancellationReasons")) return Response.json({ reasons: [{ code: "503", description: "ITEM INDISPONÍVEL" }] });
+    return new Response(null, { status: 202 });
+  }) as typeof fetch;
+  const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
+  assert.deepEqual(await api.getCancellationReasons("order-1"), { reasons: [{ code: "503", description: "ITEM INDISPONÍVEL" }] });
+  await api.requestCancellation("order-1", "503");
+  assert.equal(calls[0].url.endsWith("/orders/order-1/cancellationReasons"), true);
+  assert.equal(calls[1].url.endsWith("/orders/order-1/requestCancellation"), true);
+  assert.equal(calls[1].method, "POST");
+  assert.equal(calls[1].body, JSON.stringify({ reason: "503" }));
+});

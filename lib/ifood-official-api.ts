@@ -112,6 +112,16 @@ export class IfoodOfficialApi {
     return this.request("confirm order", `/order/v1.0/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" });
   }
 
+  getCancellationReasons(id: string): Promise<{ reasons: { code: string; description: string }[] }> {
+    return this.request("cancellation reasons", `/order/v1.0/orders/${encodeURIComponent(id)}/cancellationReasons`);
+  }
+
+  requestCancellation(id: string, reason: string): Promise<void> {
+    return this.request("request cancellation", `/order/v1.0/orders/${encodeURIComponent(id)}/requestCancellation`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason }),
+    });
+  }
+
   startPreparation(id: string): Promise<void> {
     return this.request("start preparation", `/order/v1.0/orders/${encodeURIComponent(id)}/startPreparation`, { method: "POST" });
   }
