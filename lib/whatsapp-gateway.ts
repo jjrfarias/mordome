@@ -145,21 +145,33 @@ async function sendWhatsAppInteractive(unit: string, phone: string, choices: Int
     console.info("WHATSAPP_INTERACTIVE_SKIPPED", "recipient_or_sender");
     return;
   }
-  const buttons = choices.length <= 3
-    ? choices.map(choice => ({ name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: choice.label.slice(0, 25), id: choice.id }) }))
-    : [{ name: "single_select", buttonParamsJson: JSON.stringify({ title: "Escolher categoria", sections: [{ title: "Cardápio", rows: choices.map(choice => ({ title: choice.label.slice(0, 24), id: choice.id })) }] }) }];
-  const message = generateWAMessageFromContent(recipient, proto.Message.create({ interactiveMessage: {
-    body: { text: choices.length <= 3 ? "Toque numa opção para continuar." : "Toque para escolher uma categoria." },
-    nativeFlowMessage: { buttons, messageVersion: 1 },
-  } }), { userJid });
+  const isButtons = choices.length <= 3;
+  const content = isButtons
+    ? proto.Message.create({ viewOnceMessage: { message: {
+        messageContextInfo: { deviceListMetadataVersion: 2, deviceListMetadata: {} },
+        interactiveMessage: {
+          body: { text: "Toque numa opção para continuar." },
+          nativeFlowMessage: { buttons: choices.map(choice => ({ name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: choice.label.slice(0, 25), id: choice.id }) })) },
+        },
+      } } })
+    : proto.Message.create({ listMessage: {
+        title: "Cardápio",
+        description: "Toque para escolher uma categoria.",
+        buttonText: "Escolher categoria",
+        listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
+        sections: [{ title: "Categorias", rows: choices.map(choice => ({ title: choice.label.slice(0, 24), rowId: choice.id })) }],
+      } });
+  const message = generateWAMessageFromContent(recipient, content, { userJid });
   await connection.socket.relayMessage(recipient, message.message!, {
     messageId: message.key.id!,
     additionalNodes: [
-      { tag: "biz", attrs: {}, content: [{ tag: "interactive", attrs: { type: "native_flow", v: "1" }, content: [{ tag: "native_flow", attrs: { v: "9", name: "mixed" } }] }] },
+      isButtons
+        ? { tag: "biz", attrs: {}, content: [{ tag: "interactive", attrs: { type: "native_flow", v: "1" }, content: [{ tag: "native_flow", attrs: { v: "9", name: "mixed" } }] }] }
+        : { tag: "biz", attrs: {}, content: [{ tag: "list", attrs: { type: "product_list", v: "2" } }] },
       { tag: "bot", attrs: { biz_bot: "1" } },
     ],
   });
-  console.info("WHATSAPP_INTERACTIVE_RELAYED", choices.length <= 3 ? "buttons" : "list");
+  console.info("WHATSAPP_INTERACTIVE_RELAYED", isButtons ? "buttons" : "list");
 }
 
 export async function whatsappGateway(unit: string, action: "status" | "resume" | "connect" | "disconnect" | "send-code", payload: Record<string, string> = {}) {
