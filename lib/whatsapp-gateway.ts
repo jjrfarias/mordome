@@ -83,7 +83,9 @@ async function start(unit: string) {
       void handleWhatsAppOrderingInbound({ establishmentId: unit, phone: phone.slice(2), messageId, text }, async (reply, choices) => {
         await sendWhatsAppMessage(unit, phone, reply);
         if (choices && process.env.WHATSAPP_INTERACTIVE_TEST_PHONE === phone.slice(2)) {
-          await sendWhatsAppInteractive(unit, phone, choices).catch(() => {});
+          await sendWhatsAppInteractive(unit, phone, choices).catch(error => {
+            console.warn("WHATSAPP_INTERACTIVE_FAILED", error instanceof Error ? error.name : "unknown");
+          });
         }
       }).catch(() => {});
     }
@@ -132,11 +134,17 @@ export async function sendWhatsAppMessage(unit: string, phone: string, text: str
 async function sendWhatsAppInteractive(unit: string, phone: string, choices: InteractiveChoice[]) {
   const connection = connections.clients.get(unit);
   const recipientPhone = whatsappRecipient(phone);
-  if (connection?.status !== "READY" || !recipientPhone || !choices.length || choices.length > 10) return;
+  if (connection?.status !== "READY" || !recipientPhone || !choices.length || choices.length > 10) {
+    console.info("WHATSAPP_INTERACTIVE_SKIPPED", "connection_or_choices");
+    return;
+  }
   const registered = await connection.socket.onWhatsApp(recipientPhone);
   const recipient = registered?.find(entry => entry.exists)?.jid;
   const userJid = connection.socket.user?.id;
-  if (!recipient || !userJid) return;
+  if (!recipient || !userJid) {
+    console.info("WHATSAPP_INTERACTIVE_SKIPPED", "recipient_or_sender");
+    return;
+  }
   const buttons = choices.length <= 3
     ? choices.map(choice => ({ name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: choice.label.slice(0, 25), id: choice.id }) }))
     : [{ name: "single_select", buttonParamsJson: JSON.stringify({ title: "Escolher categoria", sections: [{ title: "Cardápio", rows: choices.map(choice => ({ title: choice.label.slice(0, 24), id: choice.id })) }] }) }];
@@ -151,6 +159,7 @@ async function sendWhatsAppInteractive(unit: string, phone: string, choices: Int
       { tag: "bot", attrs: { biz_bot: "1" } },
     ],
   });
+  console.info("WHATSAPP_INTERACTIVE_RELAYED", choices.length <= 3 ? "buttons" : "list");
 }
 
 export async function whatsappGateway(unit: string, action: "status" | "resume" | "connect" | "disconnect" | "send-code", payload: Record<string, string> = {}) {
