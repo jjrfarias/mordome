@@ -125,9 +125,9 @@ export class IfoodOfficialApi {
     }) };
   }
 
-  requestCancellation(id: string, reason: string): Promise<void> {
+  requestCancellation(id: string, cancellationCode: string, reason: string): Promise<void> {
     return this.request("request cancellation", `/order/v1.0/orders/${encodeURIComponent(id)}/requestCancellation`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason }),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cancellationCode, reason }),
     });
   }
 

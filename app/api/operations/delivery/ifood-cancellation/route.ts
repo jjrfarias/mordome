@@ -48,8 +48,9 @@ export async function POST(request: Request) {
   if (!ctx) return Response.json({ error: "Cancelamento iFood indisponível para este pedido." }, { status: 403 });
   try {
     const available = await ctx.api.getCancellationReasons(ctx.externalId);
-    if (!available.reasons.some(reason => reason.code === parsed.data.reason)) return Response.json({ error: "Motivo não disponível para este pedido." }, { status: 409 });
-    await ctx.api.requestCancellation(ctx.externalId, parsed.data.reason);
+    const selected = available.reasons.find(reason => reason.code === parsed.data.reason);
+    if (!selected) return Response.json({ error: "Motivo não disponível para este pedido." }, { status: 409 });
+    await ctx.api.requestCancellation(ctx.externalId, selected.code, selected.description);
     return Response.json({ requested: true, awaitingProviderEvent: true });
   } catch {
     return Response.json({ error: "O iFood não aceitou a solicitação. Confira o pedido no Gestor." }, { status: 502 });
