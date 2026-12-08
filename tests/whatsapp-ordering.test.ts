@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeWhatsAppText, parseNumberChoice, publicOrderUrl, splitWhatsAppList } from "../lib/whatsapp-ordering-helpers.ts";
+import { interactiveChoiceText, normalizeWhatsAppText, parseNumberChoice, publicOrderUrl, splitWhatsAppList } from "../lib/whatsapp-ordering-helpers.ts";
 
 test("atendimento WhatsApp normaliza comando e escolhas numeradas", () => {
   assert.equal(normalizeWhatsAppText("  CARDÁPIO  "), "cardapio");
@@ -27,4 +27,11 @@ test("descrição longa de um único produto também cabe no limite", () => {
   assert.ok(messages.length > 1);
   assert.ok(messages.every(message => message.length <= 600));
   assert.match(messages.at(-1) ?? "", /Para voltar/);
+});
+
+test("botões e linhas interativas preservam a escolha numérica", () => {
+  assert.equal(interactiveChoiceText("menu:1"), "menu");
+  assert.equal(interactiveChoiceText("menu:2"), "link");
+  assert.equal(interactiveChoiceText("category:4"), "categoria:4");
+  assert.equal(interactiveChoiceText("category:0;DROP"), null);
 });
