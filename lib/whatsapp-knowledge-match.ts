@@ -17,6 +17,11 @@ export function knowledgeScore(question: string, example: string) {
   return 2 * precision * recall / (precision + recall);
 }
 
+export function isOrderIntent(value: string) {
+  const text = normalizeWhatsAppText(value);
+  return /\b(?:quero|vou querer|me ve|manda|separa|gostaria de)\s+(?:\d+|um|uma|dois|duas|tres|quatro)\b/.test(text);
+}
+
 export function matchApprovedAnswer<T extends { question: string; answer: string }>(question: string, entries: T[]) {
   const ranked = entries.map(entry => ({ entry, score: knowledgeScore(question, entry.question) })).sort((a, b) => b.score - a.score);
   const best = ranked[0];

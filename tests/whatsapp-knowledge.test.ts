@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { knowledgeScore, matchApprovedAnswer } from "../lib/whatsapp-knowledge-match.ts";
+import { isOrderIntent, knowledgeScore, matchApprovedAnswer } from "../lib/whatsapp-knowledge-match.ts";
 
 const answers = [
   { question: "Vocês entregam no Centro?", answer: "Entregamos no Centro." },
@@ -23,4 +23,10 @@ test("ambiguidade entre respostas aprovadas exige revisão", () => {
     { question: "Entrega no Centro?", answer: "Não." },
   ];
   assert.equal(matchApprovedAnswer("Entrega no Centro?", ambiguous), null);
+});
+
+test("pedido escrito em linguagem natural vai ao link de montagem", () => {
+  assert.equal(isOrderIntent("Quero 1 pastel de frango?"), true);
+  assert.equal(isOrderIntent("Boa noite, vou querer dois pastéis"), true);
+  assert.equal(isOrderIntent("Quero saber se vocês aceitam cartão"), false);
 });
