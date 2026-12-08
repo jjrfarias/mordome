@@ -104,6 +104,10 @@ export class IfoodOfficialApi {
     return this.request("get merchant", `/merchant/v1.0/merchants/${encodeURIComponent(id)}`);
   }
 
+  getMerchantStatus(id: string): Promise<{ operation: string; available: boolean; state: string; message?: { title?: string } }[]> {
+    return this.request("get merchant status", `/merchant/v1.0/merchants/${encodeURIComponent(id)}/status`);
+  }
+
   listMerchants(): Promise<{ id: string; name: string }[]> {
     return this.request("list merchants", "/merchant/v1.0/merchants");
   }

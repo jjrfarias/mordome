@@ -93,3 +93,13 @@ test("cancellation normalizes the reason list returned by the live sandbox", asy
   const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
   assert.deepEqual(await api.getCancellationReasons("order-1"), { reasons: [{ code: "501", description: "Problemas de sistema na loja" }] });
 });
+
+test("merchant status reports provider availability for the linked store", async () => {
+  const fetcher = (async (url: string) => {
+    if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
+    if (url.endsWith("/merchants/store-1/status")) return Response.json([{ operation: "delivery", available: true, state: "OK", message: { title: "Loja aberta" } }]);
+    throw new Error(`Unexpected request: ${url}`);
+  }) as typeof fetch;
+  const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
+  assert.deepEqual(await api.getMerchantStatus("store-1"), [{ operation: "delivery", available: true, state: "OK", message: { title: "Loja aberta" } }]);
+});

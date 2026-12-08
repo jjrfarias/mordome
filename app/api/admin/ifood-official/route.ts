@@ -23,8 +23,10 @@ export async function GET(request: Request) {
   const clientSecret = process.env.IFOOD_CLIENT_SECRET;
   if (!clientId || !clientSecret) return Response.json({ link: link ? { merchantId: link.merchantId, active: link.active, confirmationMode: link.confirmationMode } : null, merchants: [], configured: false });
   try {
-    const merchants = await new IfoodOfficialApi({ clientId, clientSecret }).listMerchants();
-    return Response.json({ link: link ? { merchantId: link.merchantId, active: link.active, confirmationMode: link.confirmationMode } : null, merchants: merchants.map(merchant => ({ id: merchant.id, name: merchant.name })), configured: true });
+    const api = new IfoodOfficialApi({ clientId, clientSecret });
+    const merchants = await api.listMerchants();
+    const status = link ? await api.getMerchantStatus(link.merchantId).catch(() => null) : null;
+    return Response.json({ link: link ? { merchantId: link.merchantId, active: link.active, confirmationMode: link.confirmationMode } : null, merchants: merchants.map(merchant => ({ id: merchant.id, name: merchant.name })), status: Array.isArray(status) ? status.map(item => ({ operation: item.operation, available: item.available, state: item.state, title: item.message?.title })) : null, configured: true });
   } catch {
     return Response.json({ link: link ? { merchantId: link.merchantId, active: link.active, confirmationMode: link.confirmationMode } : null, merchants: [], configured: true, error: "Não foi possível consultar as lojas autorizadas no iFood." });
   }

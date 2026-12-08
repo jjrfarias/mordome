@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 
 type Merchant = { id: string; name: string };
 type Link = { merchantId: string; active: boolean; confirmationMode: "MANUAL" | "AUTOMATIC" } | null;
+type MerchantStatus = { operation: string; available: boolean; state: string; title?: string };
 
 export function IfoodOfficialConnection({ establishmentId }: { establishmentId: string }) {
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [link, setLink] = useState<Link>(null);
   const [configured, setConfigured] = useState(false);
+  const [merchantStatus, setMerchantStatus] = useState<MerchantStatus[] | null>(null);
   const [selected, setSelected] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -32,6 +34,7 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
         setMerchants(data.merchants ?? []);
         setLink(data.link ?? null);
         setConfigured(Boolean(data.configured));
+        setMerchantStatus(data.status ?? null);
         setSelected(data.link?.merchantId ?? data.merchants?.[0]?.id ?? "");
         setError(data.error ?? "");
       } catch (cause) { if (!cancelled) setError(cause instanceof Error ? cause.message : "Não foi possível consultar o iFood."); }
@@ -114,6 +117,7 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
     <div className="settings-shell-header"><div><span className="section-kicker">Marketplace</span><h2>iFood · API oficial</h2></div></div>
     {loading ? <p>Consultando lojas autorizadas…</p> : <>
       <p>{link ? `Loja vinculada: ${merchants.find(merchant => merchant.id === link.merchantId)?.name ?? link.merchantId}. Processamento ${link.active ? "ativo" : "aguardando validação"}.` : configured ? "Escolha a loja do iFood correspondente a esta unidade do Mordomê." : "Credenciais do aplicativo iFood ainda não configuradas no servidor."}</p>
+      {link && merchantStatus?.map(status => <p key={status.operation}>Status no iFood ({status.operation}): {status.title ?? status.state} · {status.available ? "disponível para pedidos" : "indisponível para pedidos"}</p>)}
       {configured && merchants.length > 0 && <div className="integration-config-fields">
         <label className="field"><span>Loja do iFood</span><select value={selected} onChange={event => setSelected(event.target.value)}>{merchants.map(merchant => <option key={merchant.id} value={merchant.id}>{merchant.name}</option>)}</select></label>
         <button type="button" className="primary" disabled={saving || !selected || selected === link?.merchantId} onClick={() => void save()}>{saving ? "Verificando…" : "Verificar e vincular"}</button>
