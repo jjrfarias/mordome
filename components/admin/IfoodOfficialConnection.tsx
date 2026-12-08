@@ -13,6 +13,7 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingMode, setSavingMode] = useState(false);
+  const [savingActivation, setSavingActivation] = useState(false);
   const [error, setError] = useState("");
   const [testOrderId, setTestOrderId] = useState("");
   const [preview, setPreview] = useState<{ displayId: string; items: { name: string; quantity: number; details: string }[]; orderAmountCents: number; benefitsCents: number; deliveryFeeCents: number } | null>(null);
@@ -98,6 +99,17 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
     finally { setSavingMode(false); }
   };
 
+  const changeActivation = async (active: boolean) => {
+    setSavingActivation(true); setError("");
+    try {
+      const response = await fetch("/api/admin/ifood-official", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ active }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível alterar o processamento.");
+      setLink(data.link);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível alterar o processamento."); }
+    finally { setSavingActivation(false); }
+  };
+
   return <section className="panel settings-shell">
     <div className="settings-shell-header"><div><span className="section-kicker">Marketplace</span><h2>iFood · API oficial</h2></div></div>
     {loading ? <p>Consultando lojas autorizadas…</p> : <>
@@ -107,6 +119,7 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
         <button type="button" className="primary" disabled={saving || !selected || selected === link?.merchantId} onClick={() => void save()}>{saving ? "Verificando…" : "Verificar e vincular"}</button>
       </div>}
       {link && <div className="integration-config-fields">
+        <button type="button" className="secondary" disabled={savingActivation} onClick={() => void changeActivation(!link.active)}>{savingActivation ? "Verificando…" : link.active ? "Pausar integração nesta loja" : "Ativar integração nesta loja"}</button>
         <label className="field"><span>Confirmação dos pedidos nesta loja</span><select value={link.confirmationMode ?? "MANUAL"} disabled={savingMode} onChange={event => void changeMode(event.target.value as "MANUAL" | "AUTOMATIC")}>
           <option value="MANUAL">Operador confirma cada pedido</option>
           <option value="AUTOMATIC">Confirmar automaticamente</option>
@@ -126,7 +139,7 @@ export function IfoodOfficialConnection({ establishmentId }: { establishmentId: 
         </div>)}
       </div>}
       {error && <div className="auth-error" role="alert">{error}</div>}
-      <p>O vínculo apenas identifica a loja. Pedidos automáticos serão liberados depois do teste completo de pedido, pagamento e cozinha.</p>
+      <p>Ative o processamento somente após testar pedido, pagamento e cozinha. Cada loja pode pausar a integração e escolher a confirmação manual ou automática.</p>
     </>}
   </section>;
 }

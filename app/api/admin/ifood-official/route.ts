@@ -7,6 +7,7 @@ import { z } from "zod";
 
 const bodySchema = z.object({ merchantId: z.uuid() });
 const modeSchema = z.object({ confirmationMode: z.enum(["MANUAL", "AUTOMATIC"]) });
+const activationSchema = z.object({ active: z.boolean() });
 
 export async function GET(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "Origem inválida." }, { status: 403 });
@@ -67,15 +68,28 @@ export async function PATCH(request: Request) {
   if (isLocalAuthEnabled()) return Response.json({ error: "Integração disponível apenas no servidor." }, { status: 409 });
   const session = await getCurrentSession();
   if (!session?.canManageIntegrations) return Response.json({ error: "Acesso negado." }, { status: 403 });
-  const parsed = modeSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "Modo de confirmação inválido." }, { status: 400 });
+  const body = await request.json().catch(() => null);
+  const activation = activationSchema.safeParse(body);
+  const parsed = modeSchema.safeParse(body);
+  if (!activation.success && !parsed.success) return Response.json({ error: "Configuração inválida." }, { status: 400 });
   const current = await db.ifoodMerchantLink.findUnique({ where: { establishmentId: session.establishment.id } });
   if (!current) return Response.json({ error: "Vincule uma loja do iFood antes de configurar a confirmação." }, { status: 409 });
+  if (activation.success && activation.data.active) {
+    const clientId = process.env.IFOOD_CLIENT_ID;
+    const clientSecret = process.env.IFOOD_CLIENT_SECRET;
+    if (!clientId || !clientSecret) return Response.json({ error: "Credenciais do iFood ausentes." }, { status: 503 });
+    try {
+      const merchant = await new IfoodOfficialApi({ clientId, clientSecret }).getMerchant(current.merchantId);
+      if (merchant.id.toLowerCase() !== current.merchantId.toLowerCase()) throw new Error("MERCHANT_MISMATCH");
+    } catch { return Response.json({ error: "A loja não está autorizada para o aplicativo iFood configurado." }, { status: 409 }); }
+  }
   const link = await db.$transaction(async tx => {
-    const updated = await tx.ifoodMerchantLink.update({ where: { establishmentId: session.establishment.id }, data: { confirmationMode: parsed.data.confirmationMode, operatorId: session.user.id } });
+    const updated = await tx.ifoodMerchantLink.update({ where: { establishmentId: session.establishment.id }, data: activation.success ? { active: activation.data.active, operatorId: session.user.id } : { confirmationMode: parsed.data!.confirmationMode, operatorId: session.user.id } });
     await tx.auditEvent.create({ data: { organizationId: session.organization.id, establishmentId: session.establishment.id, actorId: session.user.id,
       action: "UPDATE", entityType: "IfoodMerchantLink", entityId: current.merchantId,
-      reason: "Modo de confirmação de pedidos iFood alterado", before: { confirmationMode: current.confirmationMode }, after: { confirmationMode: updated.confirmationMode },
+      reason: activation.success ? "Processamento iFood alterado" : "Modo de confirmação de pedidos iFood alterado",
+      before: activation.success ? { active: current.active } : { confirmationMode: current.confirmationMode },
+      after: activation.success ? { active: updated.active } : { confirmationMode: updated.confirmationMode },
     } });
     return updated;
   });
