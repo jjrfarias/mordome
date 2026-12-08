@@ -24,8 +24,8 @@ export async function POST(request: Request) {
   catch { acknowledgmentFailed = true; console.error({ event: "ifood_reconcile_acknowledgment_failed" }); }
   const events = await db.ifoodOfficialEvent.findMany({ where: {
     processedAt: null, OR: [
-      { code: { in: ["PLC", "CFM", "CAN"] } },
-      { fullCode: { in: ["PLACED", "CONFIRMED", "CANCELLED"] } },
+      { code: { in: ["PLC", "CFM", "CAN", "SPS", "SPE", "RTP", "DSP", "CON"] } },
+      { fullCode: { in: ["PLACED", "CONFIRMED", "CANCELLED", "SEPARATION_STARTED", "SEPARATION_ENDED", "READY_TO_PICKUP", "DISPATCHED", "CONCLUDED"] } },
     ],
     occurredAt: { gt: new Date(Date.now() - 7 * 86_400_000) },
   }, select: { id: true, merchantId: true, code: true, fullCode: true }, orderBy: { receivedAt: "asc" }, take: 50 });

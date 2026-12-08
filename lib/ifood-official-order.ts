@@ -39,6 +39,7 @@ export type IfoodOfficialOrder = z.infer<typeof ifoodOfficialOrderSchema>;
 export const ifoodOfficialStoredSchema = z.object({
   version: z.literal(2), provider: z.literal("IFOOD"),
   externalId: z.string().min(1), displayId: z.string().min(1),
+  deliveredBy: z.string().optional(),
   notes: z.string(),
   items: z.array(z.object({ name: z.string(), quantity: z.number().int().positive(), lineTotalCents: z.number().int().min(0), details: z.string(), observations: z.string() })).min(1),
   subTotalCents: z.number().int().min(0), deliveryFeeCents: z.number().int().min(0),

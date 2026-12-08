@@ -82,7 +82,19 @@ export async function GET(request: Request) {
   const couriers = accesses.map(access => access.membership.user).filter(user => user.active).filter((user, index, list) => list.findIndex(candidate => candidate.id === user.id) === index).map(user => ({ id: user.id, name: user.name }));
   const activeCourierIds = [...new Set(orders.filter(order => order.status === "OUT_FOR_DELIVERY" && order.courierId).map(order => order.courierId as string))];
   const courierLocations = activeCourierIds.length ? await db.courierLocation.findMany({ where: { courierId: { in: activeCourierIds } } }) : [];
-  return Response.json({ orders: orders.filter(order => !kitchenOrders.some(k => k.id === order.kitchenOrderId && !k.tab.table.isCounter)).map(order => ({ ...serializeOrder(order), kitchenOrderId: order.kitchenOrderId, kitchenStatus: kitchenStages.get(order.kitchenOrderId ?? "") ?? null })), products, couriers, courierLocations: courierLocations.map(location => ({ courierId: location.courierId, lat: location.lat, lng: location.lng, updatedAt: location.updatedAt.toISOString() })), deliveryAreas: deliveryAreas.map(area => ({ ...area, deliveryFee: Number(area.deliveryFee) })), canReprint: actor.canReprint, canManageDeliveryAreas: actor.canManageCatalog });
+  const officialIds = orders.flatMap(order => {
+    if (order.origin !== "IFOOD") return [];
+    const parsed = ifoodOfficialStoredSchema.safeParse(order.ifoodImport);
+    return parsed.success ? [parsed.data.externalId] : [];
+  });
+  const readyEvents = officialIds.length ? await db.ifoodOfficialEvent.findMany({ where: {
+    orderId: { in: officialIds }, OR: [{ code: { in: ["SPE", "RTP"] } }, { fullCode: { in: ["SEPARATION_ENDED", "READY_TO_PICKUP"] } }],
+  }, select: { orderId: true } }) : [];
+  const readyIds = new Set(readyEvents.map(event => event.orderId));
+  return Response.json({ orders: orders.filter(order => !kitchenOrders.some(k => k.id === order.kitchenOrderId && !k.tab.table.isCounter)).map(order => {
+    const serialized = serializeOrder(order);
+    return { ...serialized, ifoodReady: Boolean(serialized.ifood?.externalId && readyIds.has(serialized.ifood.externalId)), kitchenOrderId: order.kitchenOrderId, kitchenStatus: kitchenStages.get(order.kitchenOrderId ?? "") ?? null };
+  }), products, couriers, courierLocations: courierLocations.map(location => ({ courierId: location.courierId, lat: location.lat, lng: location.lng, updatedAt: location.updatedAt.toISOString() })), deliveryAreas: deliveryAreas.map(area => ({ ...area, deliveryFee: Number(area.deliveryFee) })), canReprint: actor.canReprint, canManageDeliveryAreas: actor.canManageCatalog });
 }
 
 export async function POST(request: Request) {

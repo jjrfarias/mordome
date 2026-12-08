@@ -84,3 +84,25 @@ test("late confirmation never imports an order with a recorded cancellation", as
   assert.deepEqual(await processIfoodOfficialEvent(db as never, "confirm-1"), { processed: true, skippedCancelled: true });
   assert.equal(processed, true);
 });
+
+test("provider dispatch advances only its linked iFood order", async () => {
+  const changes: string[] = [];
+  const db = {
+    ifoodOfficialEvent: { findUnique: async () => ({ id: "dispatch-1", merchantId, orderId, code: "DSP", fullCode: "DISPATCHED", processedAt: null }) },
+    ifoodMerchantLink: { findUnique: async () => ({ merchantId, establishmentId: "store-1", operatorId: "operator-1", active: true }) },
+    $transaction: async (work: (tx: unknown) => Promise<unknown>) => work({
+      deliveryOrder: {
+        findUnique: async ({ where }: { where: { establishmentId_clientRequestId: { clientRequestId: string } } }) => {
+          assert.equal(where.establishmentId_clientRequestId.clientRequestId, `ifood:${orderId}`);
+          return { id: "local-1", origin: "IFOOD", status: "PREPARING", kitchenOrderId: null };
+        },
+        update: async () => { changes.push("out-for-delivery"); },
+      },
+      establishment: { findUnique: async () => ({ organizationId: "org-1" }) },
+      auditEvent: { create: async () => { changes.push("audited"); } },
+      ifoodOfficialEvent: { update: async () => { changes.push("processed-event"); } },
+    }),
+  };
+  assert.deepEqual(await processIfoodOfficialEvent(db as never, "dispatch-1"), { processed: true, synchronized: true });
+  assert.deepEqual(changes, ["out-for-delivery", "audited", "processed-event"]);
+});
