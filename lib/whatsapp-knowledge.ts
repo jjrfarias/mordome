@@ -1,0 +1,41 @@
+import { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { matchApprovedAnswer } from "@/lib/whatsapp-knowledge-match";
+import { normalizeWhatsAppText, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
+
+const DAY = 24 * 60 * 60 * 1000;
+const greeting = /^(oi|ola|bom dia|boa tarde|boa noite|tudo bem|menu|cardapio|pedido)[!?. ]*$/;
+const greetingPrefix = /^(oi|ola|bom dia|boa tarde|boa noite)[!?. ,]+/;
+const linkRequest = /\b(cardapio|catalogo|link|site|pedir|pedido online|comprar|fazer pedido)\b/;
+
+export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: string; phone: string; messageId: string; text: string }, send: (text: string) => Promise<void>) {
+  const original = input.text.trim();
+  const text = normalizeWhatsAppText(original);
+  const inquiry = text.replace(greetingPrefix, "").trim() || text;
+  if (!text || text.length > 500) return;
+  const connection = await db.whatsAppConnection.findUnique({ where: { establishmentId: input.establishmentId }, select: { orderingEnabled: true } });
+  if (!connection?.orderingEnabled) return;
+  try { await db.whatsAppInboundReceipt.create({ data: { establishmentId: input.establishmentId, messageId: input.messageId, expiresAt: new Date(Date.now() + DAY) } }); }
+  catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return; throw error; }
+
+  const orderUrl = publicOrderUrl(input.establishmentId);
+  if (greeting.test(text)) {
+    await send(`Olá! Que bom falar com você. 😊\n\nPode me dizer o que procura ou perguntar sobre a loja. Para ver os produtos e montar seu pedido com fotos, acesse:\n${orderUrl}`);
+    return;
+  }
+  if (linkRequest.test(inquiry)) {
+    await send(`Você pode ver o cardápio atualizado e montar seu pedido aqui:\n${orderUrl}\n\nSe tiver alguma dúvida, é só me escrever.`);
+    return;
+  }
+
+  const answers = await db.whatsAppKnowledge.findMany({ where: { establishmentId: input.establishmentId, active: true }, select: { question: true, answer: true }, take: 500, orderBy: { updatedAt: "desc" } });
+  const approved = matchApprovedAnswer(inquiry, answers);
+  if (approved) { await send(approved.answer); return; }
+
+  const pending = await db.whatsAppQuestion.findFirst({ where: { establishmentId: input.establishmentId, phone: input.phone, status: "PENDING", question: { equals: original, mode: "insensitive" } }, select: { id: true } });
+  if (!pending) {
+    const recent = await db.whatsAppQuestion.count({ where: { establishmentId: input.establishmentId, phone: input.phone, createdAt: { gt: new Date(Date.now() - DAY) } } });
+    if (recent < 10) await db.whatsAppQuestion.create({ data: { establishmentId: input.establishmentId, phone: input.phone, question: original } });
+  }
+  await send("Vou confirmar isso com nossa equipe e responder por aqui assim que possível.");
+}
