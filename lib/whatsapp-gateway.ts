@@ -79,7 +79,9 @@ async function start(unit: string) {
       const text = choice ?? content?.conversation ?? content?.extendedTextMessage?.text ?? content?.buttonsResponseMessage?.selectedDisplayText ?? content?.listResponseMessage?.title;
       const phone = jid.split("@")[0]?.replace(/\D/g, "");
       if (!text || !phone || !/^55[1-9]\d{10,11}$/.test(phone)) continue;
-      void handleWhatsAppKnowledgeInbound({ establishmentId: unit, phone: phone.slice(2), messageId, text }, reply => sendWhatsAppMessage(unit, phone, reply)).catch(() => {});
+      void handleWhatsAppKnowledgeInbound({ establishmentId: unit, phone: phone.slice(2), messageId, text }, reply => sendWhatsAppMessageWhenReady(unit, phone, reply)).catch(error => {
+        console.warn("WHATSAPP_INBOUND_FAILED", error instanceof Error ? error.name : "unknown");
+      });
     }
   });
   socket.ev.on("connection.update", update => { void (async () => {
@@ -121,6 +123,17 @@ export async function sendWhatsAppMessage(unit: string, phone: string, text: str
   const recipient = registered?.find(entry => entry.exists)?.jid;
   if (!recipient) throw Error("WHATSAPP_RECIPIENT_UNAVAILABLE");
   await connection.socket.sendMessage(recipient, { text: text.trim() });
+}
+
+async function sendWhatsAppMessageWhenReady(unit: string, phone: string, text: string) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try { await sendWhatsAppMessage(unit, phone, text); return; }
+    catch (error) {
+      if (!(error instanceof Error) || error.message !== "WHATSAPP_UNAVAILABLE" || attempt === 11) throw error;
+      await resume(unit);
+      await new Promise(resolve => setTimeout(resolve, 2500));
+    }
+  }
 }
 
 export async function whatsappGateway(unit: string, action: "status" | "resume" | "connect" | "disconnect" | "send-code", payload: Record<string, string> = {}) {

@@ -1,6 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { matchApprovedAnswer } from "@/lib/whatsapp-knowledge-match";
+import { isOrderIntent, matchApprovedAnswer } from "@/lib/whatsapp-knowledge-match";
 import { normalizeWhatsAppText, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -31,6 +31,10 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
   const answers = await db.whatsAppKnowledge.findMany({ where: { establishmentId: input.establishmentId, active: true }, select: { question: true, answer: true }, take: 500, orderBy: { updatedAt: "desc" } });
   const approved = matchApprovedAnswer(inquiry, answers);
   if (approved) { await send(approved.answer); return; }
+  if (isOrderIntent(inquiry)) {
+    await send(`Para escolher o produto, personalizar e confirmar o pedido, use o cardápio da loja:\n${orderUrl}\n\nSe tiver alguma dúvida, pode me escrever por aqui.`);
+    return;
+  }
 
   const pending = await db.whatsAppQuestion.findFirst({ where: { establishmentId: input.establishmentId, phone: input.phone, status: "PENDING", question: { equals: original, mode: "insensitive" } }, select: { id: true } });
   if (!pending) {
