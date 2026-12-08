@@ -52,19 +52,20 @@ test("merchant verification uses the official merchant endpoint", async () => {
   assert.equal(paths.length, 2);
 });
 
-test("delivery status uses the documented PUT endpoints", async () => {
-  const requests: { url: string; method?: string }[] = [];
+test("delivery status uses the methods accepted by the iFood sandbox", async () => {
+  const requests: { url: string; method?: string; body?: BodyInit | null }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
-    requests.push({ url, method: init?.method });
+    requests.push({ url, method: init?.method, body: init?.body });
     return new Response(null, { status: 202 });
   }) as typeof fetch;
   const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
   await api.readyToPickup("order-1");
   await api.dispatch("order-1");
   assert.deepEqual(requests.map(request => [request.url.split("/").at(-1), request.method]), [
-    ["readyToPickup", "PUT"], ["dispatch", "PUT"],
+    ["readyToPickup", "POST"], ["dispatch", "POST"],
   ]);
+  assert.equal(requests[1].body, JSON.stringify({ deliveredBy: "MERCHANT" }));
 });
 
 test("cancellation uses provider reasons and only requests the selected code", async () => {

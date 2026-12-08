@@ -127,10 +127,12 @@ export class IfoodOfficialApi {
   }
 
   readyToPickup(id: string): Promise<void> {
-    return this.request("ready to pickup", `/order/v1.0/orders/${encodeURIComponent(id)}/readyToPickup`, { method: "PUT" });
+    return this.request("ready to pickup", `/order/v1.0/orders/${encodeURIComponent(id)}/readyToPickup`, { method: "POST" });
   }
 
   dispatch(id: string): Promise<void> {
-    return this.request("dispatch", `/order/v1.0/orders/${encodeURIComponent(id)}/dispatch`, { method: "PUT" });
+    return this.request("dispatch", `/order/v1.0/orders/${encodeURIComponent(id)}/dispatch`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ deliveredBy: "MERCHANT" }),
+    });
   }
 }
