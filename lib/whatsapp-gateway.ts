@@ -1,14 +1,16 @@
-import { DisconnectReason, fetchLatestBaileysVersion, initAuthCreds, makeWASocket, type AuthenticationCreds, type AuthenticationState, type SignalDataSet, type SignalDataTypeMap, type WASocket } from "@whiskeysockets/baileys";
+import { DisconnectReason, fetchLatestBaileysVersion, generateWAMessageFromContent, initAuthCreds, makeWASocket, proto, type AuthenticationCreds, type AuthenticationState, type SignalDataSet, type SignalDataTypeMap, type WASocket } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
 import { db } from "@/lib/db";
 import { decryptWhatsAppSession, encryptWhatsAppSession } from "@/lib/whatsapp-session";
 import { handleWhatsAppOrderingInbound } from "@/lib/whatsapp-ordering";
+import { interactiveChoiceText } from "@/lib/whatsapp-ordering-helpers";
 
 type Status = "DISCONNECTED" | "CONNECTING" | "QR" | "READY";
 type Archive = { creds: AuthenticationCreds; keys: Record<string, unknown> };
 type Connection = { socket: WASocket; status: Status; qr?: string; reconnect?: ReturnType<typeof setTimeout> };
 type GlobalConnections = { clients: Map<string, Connection> };
+type InteractiveChoice = { id: string; label: string };
 const globalConnections = globalThis as unknown as { mordomeWhatsApp?: GlobalConnections };
 const connections = globalConnections.mordomeWhatsApp ?? { clients: new Map<string, Connection>() };
 if (process.env.NODE_ENV !== "production") globalConnections.mordomeWhatsApp = connections;
@@ -68,10 +70,22 @@ async function start(unit: string) {
       const messageId = message.key.id;
       if (message.key.fromMe || !jid || !messageId || !jid.endsWith("@s.whatsapp.net")) continue;
       const content = message.message;
-      const text = content?.conversation ?? content?.extendedTextMessage?.text ?? content?.buttonsResponseMessage?.selectedDisplayText ?? content?.listResponseMessage?.title;
+      const nativeParams = content?.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
+      let nativeId: string | undefined;
+      if (nativeParams) {
+        try { const parsed = JSON.parse(nativeParams) as { id?: string; selected_row_id?: string }; nativeId = parsed.id ?? parsed.selected_row_id; }
+        catch { /* Resposta não reconhecida: mantém o texto comum. */ }
+      }
+      const choice = interactiveChoiceText(nativeId ?? content?.buttonsResponseMessage?.selectedButtonId ?? content?.listResponseMessage?.singleSelectReply?.selectedRowId ?? undefined);
+      const text = choice ?? content?.conversation ?? content?.extendedTextMessage?.text ?? content?.buttonsResponseMessage?.selectedDisplayText ?? content?.listResponseMessage?.title;
       const phone = jid.split("@")[0]?.replace(/\D/g, "");
       if (!text || !phone || !/^55[1-9]\d{10,11}$/.test(phone)) continue;
-      void handleWhatsAppOrderingInbound({ establishmentId: unit, phone: phone.slice(2), messageId, text }, reply => sendWhatsAppMessage(unit, phone, reply)).catch(() => {});
+      void handleWhatsAppOrderingInbound({ establishmentId: unit, phone: phone.slice(2), messageId, text }, async (reply, choices) => {
+        await sendWhatsAppMessage(unit, phone, reply);
+        if (choices && process.env.WHATSAPP_INTERACTIVE_TEST_PHONE === phone.slice(2)) {
+          await sendWhatsAppInteractive(unit, phone, choices).catch(() => {});
+        }
+      }).catch(() => {});
     }
   });
   socket.ev.on("connection.update", update => { void (async () => {
@@ -113,6 +127,30 @@ export async function sendWhatsAppMessage(unit: string, phone: string, text: str
   const recipient = registered?.find(entry => entry.exists)?.jid;
   if (!recipient) throw Error("WHATSAPP_RECIPIENT_UNAVAILABLE");
   await connection.socket.sendMessage(recipient, { text: text.trim() });
+}
+
+async function sendWhatsAppInteractive(unit: string, phone: string, choices: InteractiveChoice[]) {
+  const connection = connections.clients.get(unit);
+  const recipientPhone = whatsappRecipient(phone);
+  if (connection?.status !== "READY" || !recipientPhone || !choices.length || choices.length > 10) return;
+  const registered = await connection.socket.onWhatsApp(recipientPhone);
+  const recipient = registered?.find(entry => entry.exists)?.jid;
+  const userJid = connection.socket.user?.id;
+  if (!recipient || !userJid) return;
+  const buttons = choices.length <= 3
+    ? choices.map(choice => ({ name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: choice.label.slice(0, 25), id: choice.id }) }))
+    : [{ name: "single_select", buttonParamsJson: JSON.stringify({ title: "Escolher categoria", sections: [{ title: "Cardápio", rows: choices.map(choice => ({ title: choice.label.slice(0, 24), id: choice.id })) }] }) }];
+  const message = generateWAMessageFromContent(recipient, proto.Message.create({ interactiveMessage: {
+    body: { text: choices.length <= 3 ? "Toque numa opção para continuar." : "Toque para escolher uma categoria." },
+    nativeFlowMessage: { buttons, messageVersion: 1 },
+  } }), { userJid });
+  await connection.socket.relayMessage(recipient, message.message!, {
+    messageId: message.key.id!,
+    additionalNodes: [
+      { tag: "biz", attrs: {}, content: [{ tag: "interactive", attrs: { type: "native_flow", v: "1" }, content: [{ tag: "native_flow", attrs: { v: "9", name: "mixed" } }] }] },
+      { tag: "bot", attrs: { biz_bot: "1" } },
+    ],
+  });
 }
 
 export async function whatsappGateway(unit: string, action: "status" | "resume" | "connect" | "disconnect" | "send-code", payload: Record<string, string> = {}) {

@@ -13,6 +13,13 @@ export function parseNumberChoice(value: string) {
   return { quantity: Number(match[1] ?? 1), index: Number(match[2]) };
 }
 
+export function interactiveChoiceText(id: string | undefined) {
+  if (id === "menu:1") return "menu";
+  if (id === "menu:2") return "link";
+  const match = id?.match(/^category:([1-9]\d?)$/);
+  return match ? `categoria:${match[1]}` : null;
+}
+
 export function splitWhatsAppList(header: string, entries: string[], footer: string, maxLength = 600) {
   const messages: string[] = [];
   let current = header;
