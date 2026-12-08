@@ -112,8 +112,17 @@ export class IfoodOfficialApi {
     return this.request("confirm order", `/order/v1.0/orders/${encodeURIComponent(id)}/confirm`, { method: "POST" });
   }
 
-  getCancellationReasons(id: string): Promise<{ reasons: { code: string; description: string }[] }> {
-    return this.request("cancellation reasons", `/order/v1.0/orders/${encodeURIComponent(id)}/cancellationReasons`);
+  async getCancellationReasons(id: string): Promise<{ reasons: { code: string; description: string }[] }> {
+    const payload = await this.request<unknown>("cancellation reasons", `/order/v1.0/orders/${encodeURIComponent(id)}/cancellationReasons`);
+    const entries = Array.isArray(payload) ? payload : payload && typeof payload === "object" && "reasons" in payload ? payload.reasons : null;
+    if (!Array.isArray(entries)) throw new Error("Motivos de cancelamento inválidos");
+    return { reasons: entries.map((entry: unknown) => {
+      if (!entry || typeof entry !== "object") throw new Error("Motivo de cancelamento inválido");
+      const value = entry as Record<string, unknown>;
+      const code = value.code ?? value.cancelCodeId;
+      if (typeof code !== "string" || !code || typeof value.description !== "string") throw new Error("Motivo de cancelamento inválido");
+      return { code, description: value.description };
+    }) };
   }
 
   requestCancellation(id: string, reason: string): Promise<void> {

@@ -84,3 +84,12 @@ test("cancellation uses provider reasons and only requests the selected code", a
   assert.equal(calls[1].method, "POST");
   assert.equal(calls[1].body, JSON.stringify({ reason: "503" }));
 });
+
+test("cancellation normalizes the reason list returned by the live sandbox", async () => {
+  const fetcher = (async (url: string) => {
+    if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
+    return Response.json([{ cancelCodeId: "501", description: "Problemas de sistema na loja" }]);
+  }) as typeof fetch;
+  const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
+  assert.deepEqual(await api.getCancellationReasons("order-1"), { reasons: [{ code: "501", description: "Problemas de sistema na loja" }] });
+});
