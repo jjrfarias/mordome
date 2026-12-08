@@ -85,14 +85,14 @@ export class IfoodOfficialApi {
     return response.json() as Promise<T>;
   }
 
-  pollOrders(): Promise<{ events: IfoodOfficialEvent[] }> {
-    return this.request("poll orders", "/order/v1.0/orders:polling");
+  async pollOrders(): Promise<IfoodOfficialEvent[]> {
+    return (await this.request<IfoodOfficialEvent[] | undefined>("poll orders", "/events/v1.0/events:polling?categories=FOOD")) ?? [];
   }
 
   acknowledgeEvents(ids: string[]): Promise<void> {
     if (!ids.length) return Promise.resolve();
-    return this.request("acknowledge events", "/order/v1.0/orders:acknowledgment", {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ acknowledgedEventIds: ids }),
+    return this.request("acknowledge events", "/events/v1.0/events/acknowledgment", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ids.map(id => ({ id }))),
     });
   }
 

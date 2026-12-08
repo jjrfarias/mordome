@@ -24,18 +24,18 @@ test("iFood client authenticates, reuses its token, and only acknowledges suppli
   const fetcher = (async (url: string, init?: RequestInit) => {
     requests.push({ url, init });
     if (url.endsWith("/oauth/token")) return Response.json({ accessToken: "token", expiresIn: 3600 });
-    if (url.endsWith("/orders:polling")) return Response.json({ events: [] });
-    if (url.endsWith("/orders:acknowledgment")) return new Response(null, { status: 202 });
+    if (url.includes("/events:polling")) return new Response(null, { status: 204 });
+    if (url.endsWith("/events/acknowledgment")) return new Response(null, { status: 202 });
     throw new Error("unexpected request");
   }) as typeof fetch;
   const api = new IfoodOfficialApi({ clientId: "id", clientSecret: "secret" }, fetcher);
-  await api.pollOrders();
+  assert.deepEqual(await api.pollOrders(), []);
   await api.pollOrders();
   await api.acknowledgeEvents([]);
   await api.acknowledgeEvents(["event-1"]);
   assert.equal(requests.filter(request => request.url.endsWith("/oauth/token")).length, 1);
   assert.equal(requests.length, 4);
-  assert.equal(requests[3].init?.body, JSON.stringify({ acknowledgedEventIds: ["event-1"] }));
+  assert.equal(requests[3].init?.body, JSON.stringify([{ id: "event-1" }]));
   assert.equal(new Headers(requests[3].init?.headers).get("authorization"), "Bearer token");
 });
 
