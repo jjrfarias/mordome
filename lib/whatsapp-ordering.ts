@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getCounterTable } from "@/lib/counter-table";
 import { areaNeighborhoods, findDeliveryAreaByNeighborhood } from "@/lib/delivery-area-match";
 import { dispatchDeliveryWhatsAppAutomation } from "@/lib/whatsapp-automation";
-import { normalizeWhatsAppText, parseNumberChoice, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
+import { normalizeWhatsAppText, parseNumberChoice, publicOrderUrl, splitWhatsAppList } from "@/lib/whatsapp-ordering-helpers";
 
 const SESSION_HOURS = 24;
 type CartLine = { productId: string; quantity: number };
@@ -71,7 +71,9 @@ async function showProducts(establishmentId: string, state: Extract<State, { ste
   const categoryId = state.categoryIds[choice - 1];
   if (!categoryId) { await send("Escolha um número da lista de categorias."); return state; }
   const products = (await catalog(establishmentId)).filter(product => (product.categoryId ?? `other:${product.categoryName}`) === categoryId);
-  await send(`*${products[0]?.categoryName ?? "Produtos"}*\n\n${products.map((product, index) => `${index + 1}. *${product.name}* — ${money(product.price)}${product.canOrderByWhatsApp ? "" : "\n   Personalize pelo site (envie *link*)"}${product.description ? `\n   ${product.description}` : ""}`).join("\n\n")}\n\nEnvie o número do produto. Para duas unidades do item 1, envie *2x 1*. Para voltar, envie *C*.`);
+  const entries = products.map((product, index) => `${index + 1}. *${product.name}* — ${money(product.price)}${product.canOrderByWhatsApp ? "" : "\n   Personalize pelo site (envie *link*)"}${product.description ? `\n   ${product.description}` : ""}`);
+  const messages = splitWhatsAppList(`*${products[0]?.categoryName ?? "Produtos"}*`, entries, "Envie o número do produto. Para duas unidades do item 1, envie *2x 1*. Para voltar, envie *C*.");
+  for (const message of messages) await send(message);
   return { step: "PRODUCT", cart: state.cart, productIds: products.map(product => product.id) };
 }
 

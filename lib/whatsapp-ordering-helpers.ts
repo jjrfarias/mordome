@@ -12,3 +12,28 @@ export function parseNumberChoice(value: string) {
   if (!match) return null;
   return { quantity: Number(match[1] ?? 1), index: Number(match[2]) };
 }
+
+export function splitWhatsAppList(header: string, entries: string[], footer: string, maxLength = 600) {
+  const messages: string[] = [];
+  let current = header;
+  for (const entry of entries) {
+    let remaining = entry;
+    while (remaining) {
+      const room = maxLength - current.length - 2;
+      if (room <= 0 || (remaining.length > room && current !== header)) {
+        messages.push(current);
+        current = header;
+        continue;
+      }
+      current += `\n\n${remaining.slice(0, room)}`;
+      remaining = remaining.slice(room);
+      if (remaining) { messages.push(current); current = header; }
+    }
+  }
+  if (`${current}\n\n${footer}`.length > maxLength) {
+    messages.push(current);
+    current = footer;
+  } else current = `${current}\n\n${footer}`;
+  messages.push(current);
+  return messages;
+}
