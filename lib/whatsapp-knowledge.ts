@@ -2,6 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { isOrderIntent, matchApprovedAnswer } from "@/lib/whatsapp-knowledge-match";
 import { normalizeWhatsAppText, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
+import { whatsappGreeting } from "@/lib/whatsapp-greeting";
 
 const DAY = 24 * 60 * 60 * 1000;
 const greeting = /^(oi|ola|bom dia|boa tarde|boa noite|tudo bem|menu|cardapio|pedido)[!?. ]*$/;
@@ -20,7 +21,8 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
 
   const orderUrl = publicOrderUrl(input.establishmentId);
   if (greeting.test(text)) {
-    await send(`Olá! Que bom falar com você. 😊\n\nPode me dizer o que procura ou perguntar sobre a loja. Para ver os produtos e montar seu pedido com fotos, acesse:\n${orderUrl}`);
+    const store = await db.establishment.findUnique({ where: { id: input.establishmentId }, select: { name: true, organization: { select: { name: true } }, tvConfig: { select: { slogan: true } } } });
+    await send(whatsappGreeting({ brand: store?.organization.name ?? "Nossa loja", unit: store?.name ?? "", slogan: store?.tvConfig?.slogan ?? "", orderUrl }));
     return;
   }
   if (linkRequest.test(inquiry)) {
