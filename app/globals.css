@@ -593,10 +593,10 @@ select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px
 .payment-modal .receipt-print-option{display:flex;align-items:center;gap:10px;margin:14px 0;font-size:12px}
 .payment-modal .receipt-print-option input{width:18px;height:18px;margin:0;accent-color:var(--green)}
 @media(max-width:760px){
-  .command-layout.mobile-panel-ticket .ticket{overflow:visible}
+  .command-layout.mobile-panel-ticket .ticket{overflow:visible;padding-bottom:0}
   .command-layout .ticket-items{padding:0 14px}
   .command-layout .ticket-items>.empty{min-height:130px}
-  .command-layout .ticket-footer{padding:12px 14px}
+  .command-layout .ticket-footer{position:static;padding:12px 14px 24px;box-shadow:none}
 }
 /* On desktop, let the order list use the page scroll instead of shrinking between fixed sections. */
 @media(min-width:761px){
