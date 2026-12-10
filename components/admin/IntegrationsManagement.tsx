@@ -1,4 +1,5 @@
 import { WhatsAppConnection } from "./WhatsAppConnection";
+import { WhatsAppKnowledge } from "./WhatsAppKnowledge";
 import { WhatsAppAutomations } from "./WhatsAppAutomations";
 import { IfoodOfficialConnection } from "./IfoodOfficialConnection";
 import { useEffect, useState } from "react";
@@ -53,6 +54,7 @@ export function IntegrationsManagement({ activeEstablishmentId, onChanged }: { a
 
   return <section className="page-content">
     <WhatsAppConnection key={activeEstablishmentId} establishmentId={activeEstablishmentId} />
+    <WhatsAppKnowledge key={`knowledge-${activeEstablishmentId}`} establishmentId={activeEstablishmentId} />
     <WhatsAppAutomations key={`automations-${activeEstablishmentId}`} establishmentId={activeEstablishmentId} />
     <IfoodOfficialConnection key={`ifood-${activeEstablishmentId}`} establishmentId={activeEstablishmentId} />
     {error && <div className="auth-error">{error}</div>}

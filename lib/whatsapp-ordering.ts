@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getCounterTable } from "@/lib/counter-table";
 import { areaNeighborhoods, findDeliveryAreaByNeighborhood } from "@/lib/delivery-area-match";
 import { dispatchDeliveryWhatsAppAutomation } from "@/lib/whatsapp-automation";
-import { normalizeWhatsAppText, parseNumberChoice, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
+import { normalizeWhatsAppText, parseNumberChoice, publicOrderUrl, splitWhatsAppList } from "@/lib/whatsapp-ordering-helpers";
 
 const SESSION_HOURS = 24;
 type CartLine = { productId: string; quantity: number };
@@ -15,7 +15,7 @@ type State =
   | { step: "ADDRESS"; cart: CartLine[]; name: string }
   | { step: "DONE"; cart: CartLine[]; orderId: string };
 
-type Send = (text: string) => Promise<void>;
+type Send = (text: string, choices?: { id: string; label: string }[]) => Promise<void>;
 type CatalogProduct = { id: string; name: string; description: string | null; price: number; categoryId: string | null; categoryName: string; canOrderByWhatsApp: boolean };
 
 function money(value: number) { return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
@@ -56,14 +56,18 @@ async function cartSummary(establishmentId: string, cart: CartLine[]) {
 }
 
 async function showMenu(send: Send) {
-  await send("Olá! 👋 Como prefere pedir?\n\n*1* Pelo WhatsApp — veja o cardápio e escolha os itens aqui\n*2* Pelo site — veja fotos e personalize os produtos\n\nResponda com *1* ou *2*.");
+  await send("Olá! 👋 Como prefere pedir?\n\n*1* Pelo WhatsApp — veja o cardápio e escolha os itens aqui\n*2* Pelo site — veja fotos e personalize os produtos\n\nResponda com *1* ou *2*.", [
+    { id: "menu:1", label: "Pedir pelo WhatsApp" },
+    { id: "menu:2", label: "Cardápio com fotos" },
+  ]);
 }
 
 async function showCategories(establishmentId: string, state: State, send: Send): Promise<State> {
   const products = await catalog(establishmentId);
   const categories = [...new Map(products.map(product => [product.categoryId ?? `other:${product.categoryName}`, product])).values()];
   if (!categories.length) { await send("O cardápio está sendo atualizado. Tente novamente em alguns minutos."); return state; }
-  await send(`*Cardápio*\n\n${categories.map((category, index) => `*${index + 1}* ${category.categoryName}`).join("\n")}\n\nResponda com o número da categoria. Para abrir o cardápio com fotos, envie *link*.`);
+  await send(`*Cardápio*\n\n${categories.map((category, index) => `*${index + 1}* ${category.categoryName}`).join("\n")}\n\nResponda com o número da categoria. Para abrir o cardápio com fotos, envie *link*.`,
+    categories.map((category, index) => ({ id: `category:${index + 1}`, label: category.categoryName })));
   return { step: "CATEGORY", cart: state.cart, categoryIds: categories.map(category => category.categoryId ?? `other:${category.categoryName}`) };
 }
 
@@ -71,7 +75,9 @@ async function showProducts(establishmentId: string, state: Extract<State, { ste
   const categoryId = state.categoryIds[choice - 1];
   if (!categoryId) { await send("Escolha um número da lista de categorias."); return state; }
   const products = (await catalog(establishmentId)).filter(product => (product.categoryId ?? `other:${product.categoryName}`) === categoryId);
-  await send(`*${products[0]?.categoryName ?? "Produtos"}*\n\n${products.map((product, index) => `${index + 1}. *${product.name}* — ${money(product.price)}${product.canOrderByWhatsApp ? "" : "\n   Personalize pelo site (envie *link*)"}${product.description ? `\n   ${product.description}` : ""}`).join("\n\n")}\n\nEnvie o número do produto. Para duas unidades do item 1, envie *2x 1*. Para voltar, envie *C*.`);
+  const entries = products.map((product, index) => `${index + 1}. *${product.name}* — ${money(product.price)}${product.canOrderByWhatsApp ? "" : "\n   Personalize pelo site (envie *link*)"}${product.description ? `\n   ${product.description}` : ""}`);
+  const messages = splitWhatsAppList(`*${products[0]?.categoryName ?? "Produtos"}*`, entries, "Envie o número do produto. Para duas unidades do item 1, envie *2x 1*. Para voltar, envie *C*.");
+  for (const message of messages) await send(message);
   return { step: "PRODUCT", cart: state.cart, productIds: products.map(product => product.id) };
 }
 
@@ -127,6 +133,10 @@ export async function handleWhatsAppOrderingInbound(input: { establishmentId: st
   let state = saved && saved.expiresAt > now ? readState(saved.state) : emptyState();
   if (/^(cancelar|cancel|sair|parar)$/.test(text)) { state = emptyState(); await showMenu(send); }
   else if (wantsLink(text)) await send(`Aqui está o cardápio com fotos e personalização:\n${publicOrderUrl(input.establishmentId)}\n\nSe preferir continuar por aqui, envie *menu*.`);
+  else if (/^categoria:[1-9]\d?$/.test(text)) {
+    const categoryState = state.step === "CATEGORY" ? state : await showCategories(input.establishmentId, state, send);
+    if (categoryState.step === "CATEGORY") state = await showProducts(input.establishmentId, categoryState, Number(text.split(":")[1]), send);
+  }
   else if (isMenu(text) || text === "1" && state.step === "MENU") state = await showCategories(input.establishmentId, state, send);
   else if ((text === "2" || text === "3") && state.step === "MENU") await send(`Aqui está o cardápio com fotos e personalização:\n${publicOrderUrl(input.establishmentId)}\n\nSe preferir pedir por aqui, envie *menu*.`);
   else if (state.step === "CATEGORY") { const choice = parseNumberChoice(text); state = choice ? await showProducts(input.establishmentId, state, choice.index, send) : state; if (!choice) await send("Responda com o número da categoria."); }

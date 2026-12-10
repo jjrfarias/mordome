@@ -346,6 +346,8 @@ model Establishment {
   whatsappConnection WhatsAppConnection?
   whatsappOrderingSessions WhatsAppOrderingSession[]
   whatsappInboundReceipts WhatsAppInboundReceipt[]
+  whatsappKnowledge WhatsAppKnowledge[]
+  whatsappQuestions WhatsAppQuestion[]
   id               String                       @id @default(cuid())
   organizationId   String
   name             String
@@ -1931,6 +1933,31 @@ model WhatsAppInboundReceipt {
 
   @@unique([establishmentId, messageId])
   @@index([establishmentId, expiresAt])
+}
+
+model WhatsAppKnowledge {
+  id String @id @default(cuid())
+  establishmentId String
+  question String @db.VarChar(500)
+  answer String @db.VarChar(1500)
+  active Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  establishment Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
+  @@index([establishmentId, active])
+}
+
+model WhatsAppQuestion {
+  id String @id @default(cuid())
+  establishmentId String
+  phone String @db.VarChar(20)
+  question String @db.VarChar(500)
+  status String @default("PENDING") @db.VarChar(20)
+  answer String? @db.VarChar(1500)
+  createdAt DateTime @default(now())
+  resolvedAt DateTime?
+  establishment Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
+  @@index([establishmentId, status, createdAt])
 }
 model WhatsAppAutomationEvent {
   id String @id @default(cuid())
