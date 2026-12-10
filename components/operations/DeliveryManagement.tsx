@@ -22,7 +22,7 @@ type Product = { id: string; name: string; category: string; price: number; ingr
 type Courier = { id: string; name: string };
 type CourierLocation = { courierId: string; lat: number; lng: number; updatedAt: string };
 type OrderItem = { id: string; productId: string | null; productName: string; quantity: number; unitPrice: number; selectedOptionsSnapshot?: SelectedIngredientOption[] | null };
-type Order = { fulfillment?: OrderFulfillment; kitchenOrderId: string | null; kitchenStatus: string | null; id: string; customerName: string; customerPhone: string; address: string; destinationLat: number | null; destinationLng: number | null; notes: string | null; status: DeliveryStatus; origin: "INTERNAL" | "ONLINE" | "IFOOD" | "FOOD99"; ifood?: { displayId: string; payment: string; subtotalCents: number } | null; courierId: string | null; deliveryAreaId: string | null; deliveryFee: number; saleId: string | null; createdAt: string; items: OrderItem[] };
+type Order = { fulfillment?: OrderFulfillment; kitchenOrderId: string | null; kitchenStatus: string | null; id: string; customerName: string; customerPhone: string; address: string; destinationLat: number | null; destinationLng: number | null; notes: string | null; status: DeliveryStatus; origin: "INTERNAL" | "ONLINE" | "IFOOD" | "FOOD99"; ifood?: { displayId: string; payment: string; subtotalCents: number; official?: boolean; externalId?: string; deliveredBy?: string } | null; ifoodReady?: boolean; courierId: string | null; deliveryAreaId: string | null; deliveryFee: number; saleId: string | null; createdAt: string; items: OrderItem[] };
 
 const statusLabels: Record<DeliveryStatus, string> = { RECEIVED: "Recebido", PREPARING: "Em preparo", OUT_FOR_DELIVERY: "Saiu para entrega", DELIVERED: "Entregue", CANCELLED: "Cancelado" };
 const nextStatus: Partial<Record<DeliveryStatus, DeliveryStatus>> = { RECEIVED: "PREPARING", PREPARING: "OUT_FOR_DELIVERY" };
@@ -30,7 +30,7 @@ const nextActionLabel: Record<string, string> = { PREPARING: "Iniciar preparo", 
 const boardColumns: DeliveryStatus[] = ["RECEIVED", "PREPARING", "OUT_FOR_DELIVERY"];
 const marketplaceDateTime = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function DeliveryManagement({ establishmentId, establishmentName, onFinishSale, onToast }: { establishmentId: string; establishmentName: string; onFinishSale: (items: { id: string; quantity: number }[], checkout: SaleCheckout, deliveryOrderId: string) => Promise<{ ok: boolean; fiscal: FiscalPrintInfo }>; onToast: (message: string) => void }) {
+export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: { establishmentId: string; establishmentName: string; onFinishSale: (items: { id: string; quantity: number }[], checkout: SaleCheckout, deliveryOrderId: string) => Promise<{ ok: boolean; fiscal: FiscalPrintInfo }>; onToast: (message: string) => void }) {
   const requestVersion = useRef(0);
   const [syncError, setSyncError] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
@@ -51,6 +51,9 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
   const [checkoutOrder, setCheckoutOrder] = useState<Order | null>(null);
   const [locationOrder, setLocationOrder] = useState<Order | null>(null);
   const [correctedPoint, setCorrectedPoint] = useState<{ lat: number; lng: number } | null>(null);
+  const [cancelIfoodOrder, setCancelIfoodOrder] = useState<Order | null>(null);
+  const [cancelReasons, setCancelReasons] = useState<{ code: string; description: string }[]>([]);
+  const [cancelReason, setCancelReason] = useState("");
 
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -74,6 +77,49 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
       if (!response.ok) throw new Error(data.error ?? "Não foi possível concluir a ação.");
       await load(); if (successMessage) onToast(successMessage); return true;
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível concluir a ação."); return false; } finally { setSaving(false); }
+  };
+
+  const beginIfoodCancellation = async (order: Order) => {
+    setError(""); setCancelReason(""); setCancelReasons([]); setSaving(true);
+    try {
+      const response = await fetch(`/api/operations/delivery/ifood-cancellation?orderId=${encodeURIComponent(order.id)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível consultar os motivos no iFood.");
+      setCancelReasons(data.reasons ?? []);
+      setCancelIfoodOrder(order);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao consultar motivos no iFood."); }
+    finally { setSaving(false); }
+  };
+
+  const requestIfoodCancellation = async () => {
+    if (!cancelIfoodOrder || !cancelReason) return;
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/operations/delivery/ifood-cancellation", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: cancelIfoodOrder.id, reason: cancelReason }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "O iFood não aceitou o cancelamento.");
+      setCancelIfoodOrder(null); await load();
+      onToast("Cancelamento solicitado ao iFood. Aguarde a confirmação do evento antes de retirar o pedido da produção.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao solicitar cancelamento."); }
+    finally { setSaving(false); }
+  };
+
+  const requestIfoodStage = async (order: Order, action: "READY" | "DISPATCH") => {
+    setSaving(true); setError("");
+    try {
+      const response = await fetch("/api/operations/delivery/ifood-status", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: order.id, action }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "O iFood não aceitou a mudança de etapa.");
+      await load();
+      onToast(data.already ? "Etapa já confirmada pelo iFood." : "Etapa enviada ao iFood. Aguarde a confirmação da plataforma.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao atualizar o iFood."); }
+    finally { setSaving(false); }
   };
 
   const active = orders.filter(order => order.status !== "DELIVERED" && order.status !== "CANCELLED");
@@ -118,7 +164,7 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
         return <article key={order.id} className={`kds-card ${order.status === "PREPARING" ? "em-preparo" : order.status === "OUT_FOR_DELIVERY" ? "pronto" : ""}`}>
           <div className="kds-head"><div><span>{statusLabels[order.status]}{isMarketplaceOrder(order.origin) ? ` · ${marketplaceLabel(order.origin)} #${order.ifood?.displayId ?? ""}` : order.origin === "ONLINE" ? " · Pedido online" : ""}</span><b>{order.customerName}</b><small>{fulfillmentLabel(order)}</small></div><span><Phone />{order.customerPhone}</span></div>
           <div className="kds-items">
-            {isMarketplaceOrder(order.origin) && <p><strong>{order.ifood?.payment === "PAID_ONLINE" ? `PAGO NO ${marketplaceLabel(order.origin).toUpperCase()} — NÃO COBRAR` : `Confira o pagamento no Gestor do ${marketplaceLabel(order.origin)}`}</strong><br />Aceite, entrega e cancelamento continuam no Gestor.</p>}
+            {isMarketplaceOrder(order.origin) && <p><strong>{order.ifood?.payment === "PAID_ONLINE" ? `PAGO NO ${marketplaceLabel(order.origin).toUpperCase()} — NÃO COBRAR` : `Confira o pagamento no Gestor do ${marketplaceLabel(order.origin)}`}</strong><br />{order.origin === "IFOOD" && order.ifood?.official ? "Etapas e cancelamento são enviados ao iFood; aguarde a confirmação da plataforma." : "Aceite, entrega e cancelamento continuam no Gestor."}</p>}
             {order.kitchenOrderId && <p style={{ fontSize: 12 }}>Cozinha: {order.kitchenStatus === "READY" ? "Pronto para retirada" : order.kitchenStatus === "DELIVERED" ? "Retirado da cozinha" : order.kitchenStatus === "PREPARING" ? "Em preparo" : order.kitchenStatus === "CANCELLED" ? "Cancelado" : "Aguardando preparo"}</p>}
             <div style={{ marginBottom: 10, fontSize: 11, color: "var(--muted)", display: "flex", gap: 6, alignItems: "flex-start" }}><MapPin style={{ width: 14, flex: "0 0 auto", marginTop: 1 }} />{order.address}</div>
             {delivery && <button type="button" className="secondary" onClick={() => { setLocationOrder(order); setCorrectedPoint(null); }}>{order.destinationLat !== null ? "Corrigir ponto no mapa" : "Marcar ponto de entrega"}</button>}
@@ -133,20 +179,39 @@ export function DeliveryManagement({ establishmentId, establishmentName, onFinis
           <div style={{ margin: "0 18px 12px" }}><DeliveryPrintButton orderId={order.id} mode="CONFERENCE" disabled={saving}/></div>
           <div className="kds-foot">
             <span>{order.origin === "FOOD99" ? "Itens: " : ""}{money(total)}</span>
-            {isMarketplaceOrder(order.origin) ? <button disabled={saving || (order.status !== "RECEIVED" && !kitchenReady(order.kitchenStatus))} onClick={async () => {
+            {order.origin === "IFOOD" && order.ifood?.official ? (
+              order.status === "RECEIVED" ? <button disabled={saving} onClick={() => void act({ action: "CHANGE_STATUS", orderId: order.id, status: "PREPARING" })}>Iniciar preparo</button>
+              : !order.ifoodReady ? <button disabled={saving || !kitchenReady(order.kitchenStatus)} onClick={() => void requestIfoodStage(order, "READY")}>{kitchenReady(order.kitchenStatus) ? "Avisar pronto ao iFood" : "Aguardando cozinha"}</button>
+              : delivery && order.ifood.deliveredBy === "MERCHANT" && order.status !== "OUT_FOR_DELIVERY" ? <button disabled={saving} onClick={() => void requestIfoodStage(order, "DISPATCH")}>Despachar no iFood</button>
+              : <span>Aguardando conclusão no iFood</span>
+            ) : isMarketplaceOrder(order.origin) ? <button disabled={saving || (order.status !== "RECEIVED" && !kitchenReady(order.kitchenStatus))} onClick={async () => {
               if (order.status === "RECEIVED") { await act({ action: "CHANGE_STATUS", orderId: order.id, status: "PREPARING" }); return; }
               setSaving(true); setError("");
               try { const response = await fetch("/api/integrations/ifood-import", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId: order.id }) }); const body = await response.json(); if (!response.ok) throw Error(body.error ?? "Não foi possível encerrar a produção."); await load(); onToast("Produção encerrada no Mordomê. Atualize a entrega no Gestor de origem."); } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao concluir."); } finally { setSaving(false); }
             }}>{order.status === "RECEIVED" ? "Iniciar preparo" : kitchenReady(order.kitchenStatus) ? "Retirado · encerrar produção" : "Aguardando cozinha"}</button> : payableOrderStage(order) ? <button disabled={saving} onClick={() => setCheckoutOrder(order)}><CircleDollarSign /> Cobrar e concluir</button> : nextStatus[order.status] ? <button disabled={saving || (nextStatus[order.status] === "OUT_FOR_DELIVERY" && (!order.courierId || waitingKitchen))} title={nextStatus[order.status] === "OUT_FOR_DELIVERY" && !order.courierId ? "Defina o entregador antes de iniciar a rota." : undefined} onClick={() => void act({ action: "CHANGE_STATUS", orderId: order.id, status: nextStatus[order.status] }, `Pedido de ${order.customerName}: ${statusLabels[nextStatus[order.status]!]}`)}>{nextStatus[order.status] === "OUT_FOR_DELIVERY" && waitingKitchen ? "Aguardando cozinha" : nextActionLabel[nextStatus[order.status]!]}</button> : null}
           </div>
           {!isMarketplaceOrder(order.origin) && !order.saleId && ["RECEIVED", "PREPARING"].includes(order.status) && <button className="secondary" style={{ margin: "0 18px 12px" }} onClick={() => setAddingOrder(order)}><Plus/> Acrescentar itens / adicionais</button>}
-          <button type="button" className="cancel-sent-item" style={{ margin: "0 18px 14px" }} disabled={saving} onClick={() => { if (window.confirm(`Cancelar o pedido de ${order.customerName}? O tíquete da cozinha também será cancelado.${isMarketplaceOrder(order.origin) ? " Cancele também no Gestor de origem; esta ação só altera o Mordomê." : ""}`)) void act({ action: "CHANGE_STATUS", orderId: order.id, status: "CANCELLED" }, "Pedido cancelado"); }}>Cancelar pedido</button>
+          <button type="button" className="cancel-sent-item" style={{ margin: "0 18px 14px" }} disabled={saving} onClick={() => {
+            if (order.origin === "IFOOD" && order.ifood?.official) { void beginIfoodCancellation(order); return; }
+            if (window.confirm(`Cancelar o pedido de ${order.customerName}? O tíquete da cozinha também será cancelado.${isMarketplaceOrder(order.origin) ? " Cancele também no Gestor de origem; esta ação só altera o Mordomê." : ""}`)) void act({ action: "CHANGE_STATUS", orderId: order.id, status: "CANCELLED" }, "Pedido cancelado");
+          }}>Cancelar pedido</button>
         </article>;
       })}
     </div>}
 
     {orders.some(order => order.saleId && order.status === "DELIVERED" && !isMarketplaceOrder(order.origin)) && <details style={{ marginTop: 20 }}><summary>Comprovantes dos pedidos pagos recentes</summary><p>Pedidos pagos presentes nos últimos 100 pedidos carregados.</p>{orders.filter(order => order.saleId && order.status === "DELIVERED" && !isMarketplaceOrder(order.origin)).map(order => <section key={order.id} style={{ padding: 12 }}><b>{order.customerName}</b><p>{new Date(order.createdAt).toLocaleString("pt-BR")}</p><DeliveryPrintButton orderId={order.id} mode="RECEIPT" reprint={canReprint}/></section>)}</details>}
     {addingOrder && <DeliveryAddition order={addingOrder} products={products} onClose={() => setAddingOrder(null)} onSaved={async () => { setAddingOrder(null); await load(); onToast("Pedido atualizado. Complemento enviado à cozinha."); }}/>}
+    {cancelIfoodOrder && <div className="modal-bg"><div className="modal" style={{ width: "min(520px,100%)" }}>
+      <button className="modal-close" aria-label="Fechar cancelamento iFood" disabled={saving} onClick={() => setCancelIfoodOrder(null)}><X /></button>
+      <h2>Solicitar cancelamento no iFood</h2>
+      <p>Pedido #{cancelIfoodOrder.ifood?.displayId} · {cancelIfoodOrder.customerName}. O iFood decidirá se aceita o cancelamento; até receber o evento de confirmação, o pedido permanece em produção.</p>
+      {cancelReasons.length ? <label className="field"><span>Motivo informado ao iFood</span><select value={cancelReason} disabled={saving} onChange={event => setCancelReason(event.target.value)}>
+        <option value="">Selecione um motivo</option>
+        {cancelReasons.map(reason => <option key={reason.code} value={reason.code}>{reason.description}</option>)}
+      </select></label> : <p>O iFood não disponibilizou motivos para este pedido.</p>}
+      {error && <p role="alert" className="auth-error">{error}</p>}
+      <button type="button" className="primary wide" disabled={saving || !cancelReason} onClick={() => void requestIfoodCancellation()}>{saving ? "Enviando…" : "Solicitar cancelamento"}</button>
+    </div></div>}
     {locationOrder && <div className="modal-bg"><div className="modal" style={{ width: "min(650px,100%)" }}>
       <button className="modal-close" aria-label="Fechar correção do ponto" disabled={saving} onClick={() => setLocationOrder(null)}><X /></button>
       <h2>Corrigir ponto de entrega</h2><p>{locationOrder.address}</p>

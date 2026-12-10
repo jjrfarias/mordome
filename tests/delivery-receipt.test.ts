@@ -33,3 +33,18 @@ test('iFood conference prints normal order details without captured Gestor text'
   const html = buildReceiptHtml({ establishmentName: 'Loja', channel: 'DELIVERY', conference: true, items: receipt.items, total: receipt.total, payment: '', deliveryFee: 5, notice: receipt.notice });
   assert.match(html, /CONFERÊNCIA DO PEDIDO/); assert.match(html, /Entrega/); assert.doesNotMatch(html, /NÃO COBRAR|Gestor|iFood/);
 });
+
+test('official iFood conference keeps gross items, fees and benefits separate', () => {
+  const official = { version: 2, provider: 'IFOOD', externalId: '11111111-1111-4111-8111-111111111111', displayId: '4321', notes: 'Sem talheres',
+    items: [{ name: 'Combo', quantity: 1, lineTotalCents: 4500, details: 'Queijo extra', observations: 'Sem cebola' }],
+    subTotalCents: 4500, deliveryFeeCents: 800, additionalFeesCents: 200, benefitsCents: 500, orderAmountCents: 5000, prepaidCents: 5000, pendingCents: 0 };
+  const source = { ...order, origin: 'IFOOD', ifoodImport: official };
+  const receipt = deliveryReceipt(source, { name: 'Loja' }, 'CONFERENCE');
+  assert.equal(receipt.subtotal, 45);
+  assert.equal(receipt.deliveryFee, 8);
+  assert.equal(receipt.serviceAmount, 2);
+  assert.equal(receipt.discount, 5);
+  assert.equal(receipt.total, 50);
+  assert.match(receipt.items[0].name, /Queijo extra.*Sem cebola/);
+  assert.throws(() => deliveryReceipt(source, { name: 'Loja' }, 'RECEIPT'), /iFood/);
+});

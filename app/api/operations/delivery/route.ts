@@ -1,5 +1,6 @@
 import { isMarketplaceOrder } from "@/lib/ifood-import";
 import { ifoodMetadata } from "@/lib/ifood-import";
+import { ifoodOfficialStoredSchema } from "@/lib/ifood-official-order";
 import { requiresDelivery, type OrderFulfillment } from "@/lib/order-fulfillment";
 import { linkedKitchen, setKitchenStage } from "@/lib/delivery-kitchen";
 import { deliveryTransitionError, workflowMessages } from "@/lib/delivery-workflow";
@@ -81,7 +82,19 @@ export async function GET(request: Request) {
   const couriers = accesses.map(access => access.membership.user).filter(user => user.active).filter((user, index, list) => list.findIndex(candidate => candidate.id === user.id) === index).map(user => ({ id: user.id, name: user.name }));
   const activeCourierIds = [...new Set(orders.filter(order => order.status === "OUT_FOR_DELIVERY" && order.courierId).map(order => order.courierId as string))];
   const courierLocations = activeCourierIds.length ? await db.courierLocation.findMany({ where: { courierId: { in: activeCourierIds } } }) : [];
-  return Response.json({ orders: orders.filter(order => !kitchenOrders.some(k => k.id === order.kitchenOrderId && !k.tab.table.isCounter)).map(order => ({ ...serializeOrder(order), kitchenOrderId: order.kitchenOrderId, kitchenStatus: kitchenStages.get(order.kitchenOrderId ?? "") ?? null })), products, couriers, courierLocations: courierLocations.map(location => ({ courierId: location.courierId, lat: location.lat, lng: location.lng, updatedAt: location.updatedAt.toISOString() })), deliveryAreas: deliveryAreas.map(area => ({ ...area, deliveryFee: Number(area.deliveryFee) })), canReprint: actor.canReprint, canManageDeliveryAreas: actor.canManageCatalog });
+  const officialIds = orders.flatMap(order => {
+    if (order.origin !== "IFOOD") return [];
+    const parsed = ifoodOfficialStoredSchema.safeParse(order.ifoodImport);
+    return parsed.success ? [parsed.data.externalId] : [];
+  });
+  const readyEvents = officialIds.length ? await db.ifoodOfficialEvent.findMany({ where: {
+    orderId: { in: officialIds }, OR: [{ code: { in: ["SPE", "RTP"] } }, { fullCode: { in: ["SEPARATION_ENDED", "READY_TO_PICKUP"] } }],
+  }, select: { orderId: true } }) : [];
+  const readyIds = new Set(readyEvents.map(event => event.orderId));
+  return Response.json({ orders: orders.filter(order => !kitchenOrders.some(k => k.id === order.kitchenOrderId && !k.tab.table.isCounter)).map(order => {
+    const serialized = serializeOrder(order);
+    return { ...serialized, ifoodReady: Boolean(serialized.ifood?.externalId && readyIds.has(serialized.ifood.externalId)), kitchenOrderId: order.kitchenOrderId, kitchenStatus: kitchenStages.get(order.kitchenOrderId ?? "") ?? null };
+  }), products, couriers, courierLocations: courierLocations.map(location => ({ courierId: location.courierId, lat: location.lat, lng: location.lng, updatedAt: location.updatedAt.toISOString() })), deliveryAreas: deliveryAreas.map(area => ({ ...area, deliveryFee: Number(area.deliveryFee) })), canReprint: actor.canReprint, canManageDeliveryAreas: actor.canManageCatalog });
 }
 
 export async function POST(request: Request) {
@@ -218,6 +231,7 @@ export async function POST(request: Request) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`delivery:${data.orderId}`}))`;
       const current = await tx.deliveryOrder.findFirst({ where: { id: data.orderId, establishmentId: actor.establishment.id } });
       if (!current) throw new Error("INVALID_TRANSITION");
+      if (data.status === "CANCELLED" && current.origin === "IFOOD" && ifoodOfficialStoredSchema.safeParse(current.ifoodImport).success) throw new Error("IFOOD_OFFICIAL_CANCEL_REQUIRED");
       if (current.kitchenOrderId && await tx.order.findFirst({ where: { id: current.kitchenOrderId, tab: { table: { isCounter: false } } } })) throw new Error("INVALID_TRANSITION");
       const kitchen = await linkedKitchen(tx, actor.establishment.id, current.kitchenOrderId);
       const problem = deliveryTransitionError(current, data.status, kitchen?.status ?? null);
@@ -239,6 +253,7 @@ export async function POST(request: Request) {
     return Response.json({ order: { ...updated, items: [] } });
     } catch (error) {
       if (error instanceof Error && workflowMessages[error.message]) return Response.json({ error: workflowMessages[error.message] }, { status: 409 });
+      if (error instanceof Error && error.message === "IFOOD_OFFICIAL_CANCEL_REQUIRED") return Response.json({ error: "Solicite o cancelamento no iFood. O Mordomê atualizará o pedido quando receber o evento de cancelamento." }, { status: 409 });
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return Response.json({ error: "Pedido alterado por outra pessoa. Atualize e tente novamente." }, { status: 409 });
       throw error;
     }

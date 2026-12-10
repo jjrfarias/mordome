@@ -162,6 +162,7 @@ enum AuditAction {
 }
 
 model User {
+  ifoodMerchantLinks IfoodMerchantLink[]
   receiptBatchesCreated ReceiptBatch[] @relation("ReceiptBatchCreated")
   receiptBatchesReversed ReceiptBatch[] @relation("ReceiptBatchReversed")
   id             String                   @id @default(cuid())
@@ -329,6 +330,7 @@ model Organization {
 }
 
 model Establishment {
+  ifoodMerchantLink IfoodMerchantLink?
   tvConfig TvConfig?
   tvMedia TvMedia[]
   tvStoryPreferences TvStoryPreference[]
@@ -556,6 +558,37 @@ model NinetyNineOfficialEvent {
   @@index([orderId, occurredAt])
 }
 
+// Eventos autenticados da API oficial do iFood. A chave do provedor torna
+// reentregas idempotentes antes de qualquer efeito na cozinha.
+model IfoodOfficialEvent {
+  id          String   @id
+  merchantId  String
+  orderId     String
+  code        String
+  fullCode    String?
+  category    String?
+  occurredAt  DateTime
+  receivedAt  DateTime @default(now())
+  acknowledgedAt DateTime?
+  processedAt DateTime?
+  payload     Json
+
+  @@index([merchantId, processedAt, receivedAt])
+  @@index([acknowledgedAt, receivedAt])
+  @@index([orderId, occurredAt])
+}
+
+model IfoodMerchantLink {
+  merchantId      String        @id
+  establishmentId String        @unique
+  operatorId      String
+  active          Boolean       @default(false)
+  confirmationMode String       @default("MANUAL")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  establishment   Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
+  operator        User          @relation(fields: [operatorId], references: [id], onDelete: Restrict)
+}
 
 model PreparationStation {
   id              String               @id @default(cuid())

@@ -1,6 +1,7 @@
 import { WhatsAppConnection } from "./WhatsAppConnection";
 import { WhatsAppKnowledge } from "./WhatsAppKnowledge";
 import { WhatsAppAutomations } from "./WhatsAppAutomations";
+import { IfoodOfficialConnection } from "./IfoodOfficialConnection";
 import { useEffect, useState } from "react";
 import { CircleDollarSign, Printer, Scale } from "lucide-react";
 import { buildReceiptHtml } from "@/lib/integrations/print-client";
@@ -55,6 +56,7 @@ export function IntegrationsManagement({ activeEstablishmentId, onChanged }: { a
     <WhatsAppConnection key={activeEstablishmentId} establishmentId={activeEstablishmentId} />
     <WhatsAppKnowledge key={`knowledge-${activeEstablishmentId}`} establishmentId={activeEstablishmentId} />
     <WhatsAppAutomations key={`automations-${activeEstablishmentId}`} establishmentId={activeEstablishmentId} />
+    <IfoodOfficialConnection key={`ifood-${activeEstablishmentId}`} establishmentId={activeEstablishmentId} />
     {error && <div className="auth-error">{error}</div>}
     {(Object.keys(categoryMeta) as Category[]).map(category => {
       const meta = categoryMeta[category];
