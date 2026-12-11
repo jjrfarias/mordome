@@ -220,14 +220,16 @@ export function listLocalOrderTimings(establishmentId: string, from: Date, to: D
   return result;
 }
 
-export function closeLocalTab(input: { establishmentId: string; tabId: string; saleId: string; actorId?: string }) {
+export function closeLocalTab(input: { establishmentId: string; tabId: string; saleId: string; actorId?: string; keepTableOpen?: boolean }) {
   const table = tablesFor(input.establishmentId).find(candidate => candidate.tabs.some(tab => tab.status === "OPEN" && tab.id === input.tabId)); const tab = table?.tabs.find(tab => tab.status === "OPEN" && tab.id === input.tabId);
   if (!table || !tab) return "TAB_NOT_FOUND" as const;
   for (const order of tab.orders.filter(order => !["DELIVERED", "CANCELLED"].includes(order.status))) {
     order.status = "DELIVERED";
     order.statusHistory.push({ status: "DELIVERED", actorId: input.actorId ?? tab.openedById, createdAt: new Date().toISOString() });
   }
-  tab.status = "PAID"; tab.closedAt = new Date().toISOString(); tab.saleId = input.saleId; return { table, tab };
+  tab.status = "PAID"; tab.closedAt = new Date().toISOString(); tab.saleId = input.saleId;
+  if (input.keepTableOpen) table.tabs.push({ id: `local-tab-${randomUUID()}`, name: tab.name, status: "OPEN", openedById: input.actorId ?? tab.openedById, openedAt: new Date().toISOString(), items: [], orders: [] });
+  return { table, tab };
 }
 
 export function getLocalCounterOrder(establishmentId: string, orderId: string | null) {

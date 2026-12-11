@@ -57,3 +57,17 @@ test("closing a tab ends received, preparing and ready rounds without changing c
   assert.equal(getLocalFloor(unit).orders.length, 0);
   assert.equal(closeLocalTab({ establishmentId: unit, tabId: account.tab.id, saleId: "sale" }), "TAB_NOT_FOUND");
 });
+
+test("paying a tab can keep the table occupied with a fresh tab", () => {
+  const unit = randomUUID(), table = getLocalFloor(unit).tables[0];
+  const opened = manageLocalNamedTab(unit, "waiter", { action: "CREATE_TAB", tableId: table.id, name: "Ana" });
+  assert.ok(typeof opened !== "string");
+  const closed = closeLocalTab({ establishmentId: unit, tabId: opened.tab.id, saleId: "sale-ana", actorId: "cashier", keepTableOpen: true });
+  assert.ok(closed !== "TAB_NOT_FOUND");
+  const fresh = getLocalFloor(unit).tables.find(candidate => candidate.id === table.id)?.tab;
+  assert.ok(fresh);
+  assert.notEqual(fresh.id, opened.tab.id);
+  assert.equal(fresh.name, "Ana");
+  assert.equal(fresh.items.length, 0);
+  assert.equal(closed.tab.status, "PAID");
+});
