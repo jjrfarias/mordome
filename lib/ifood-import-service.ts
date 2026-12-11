@@ -5,7 +5,7 @@ import { marketplaceLabel, ifoodImportProblem, ifoodPaymentLabel, ifoodRequestId
 type Actor = { establishmentId: string; organizationId: string; userId: string };
 // The unique constraint is acquired BEFORE any kitchen writes; all effects commit together.
 // Retrying, concurrent clicks and a lost HTTP response all return the original order.
-export async function importIfoodOrder(db: PrismaClient, actor: Actor, input: IfoodCapture) {
+export async function importIfoodOrder(db: PrismaClient, actor: Actor, input: IfoodCapture, source: "assisted" | "official" = "assisted") {
   const providerName = marketplaceLabel(input.provider);
   const clientRequestId = ifoodRequestId(input.externalId, input.provider);
   const where = { establishmentId_clientRequestId: { establishmentId: actor.establishmentId, clientRequestId } };
@@ -15,7 +15,7 @@ export async function importIfoodOrder(db: PrismaClient, actor: Actor, input: If
   if (problem) throw new Error(problem);
   try {
     return await db.$transaction(async tx => {
-      const notes = `${providerName} #${input.displayId} · ${ifoodPaymentLabel(input.payment, input.provider)}\nAceite, cobrança, entrega e cancelamento: conferir no Gestor do ${providerName}.\n${input.sourceText}`;
+      const notes = `${providerName} #${input.displayId} · ${ifoodPaymentLabel(input.payment, input.provider)}\n${source === "official" ? "Cobrança, entrega e cancelamento" : "Aceite, cobrança, entrega e cancelamento"}: conferir no Gestor do ${providerName}.\n${input.sourceText}`;
       const created = await tx.deliveryOrder.create({ data: {
         establishmentId: actor.establishmentId, createdById: actor.userId, clientRequestId,
         origin: input.provider ?? "IFOOD", customerName: input.customerName, customerPhone: "", address: input.address,
@@ -40,7 +40,7 @@ export async function importIfoodOrder(db: PrismaClient, actor: Actor, input: If
       } });
       await tx.deliveryOrder.update({ where: { id: created.id }, data: { kitchenOrderId: kitchen.id } });
       await tx.auditEvent.create({ data: { organizationId: actor.organizationId, establishmentId: actor.establishmentId, actorId: actor.userId,
-        action: "ORDER_SENT", entityType: "Order", entityId: kitchen.id, reason: `Importação assistida do ${providerName} #${input.displayId}`,
+        action: "ORDER_SENT", entityType: "Order", entityId: kitchen.id, reason: `${source === "official" ? "Importação pela API oficial" : "Importação assistida"} do ${providerName} #${input.displayId}`,
         after: { deliveryOrderId: created.id, externalId: input.externalId, payment: input.payment, tabId: tab.id },
       } });
       return { orderId: created.id, kitchenOrderId: kitchen.id, duplicate: false };

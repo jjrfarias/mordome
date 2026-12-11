@@ -11,6 +11,10 @@ export function verify99FoodSignature(body: Uint8Array, signature: string | null
   return received.length === expected.length && timingSafeEqual(received, expected);
 }
 
+export function signed99FoodAppIds(body: Uint8Array, signature: string | null, apps: { appId: string; secret: string }[]): string[] {
+  return apps.filter(app => verify99FoodSignature(body, signature, app.secret)).map(app => app.appId);
+}
+
 const numericId = z.union([z.string().regex(/^\d+$/), z.number().int().nonnegative().safe()]).transform(String);
 const eventSchema = z.object({
   app_id: numericId,
