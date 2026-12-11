@@ -10,6 +10,10 @@ type Row = { id: string; completedAt: string; channel: string; table: number | n
 type Summary = { count: number; totalGross: number; totalDiscount: number; totalNet: number; averageTicket: number };
 
 const channelLabel: Record<string, string> = { POS: "PDV", FLOOR: "Salão", DELIVERY: "Delivery" };
+const formatDateInput = (value: string) => {
+  const [year, month, day] = value.split("-");
+  return `${day}/${month}/${year}`;
+};
 
 const columns: ReportColumn[] = [
   { key: "completedAt", label: "Data/hora", format: value => new Date(String(value)).toLocaleString("pt-BR") },
@@ -27,6 +31,7 @@ export function SalesByPeriodReport() {
   const [to, setTo] = useState(toDateInput(today));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
 
@@ -41,14 +46,17 @@ export function SalesByPeriodReport() {
         if (cancelled) return;
         setRows(data.rows ?? []); setSummary(data.summary ?? null);
       } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório.");
+        if (!cancelled) {
+          setRows([]); setSummary(null);
+          setError(cause instanceof TypeError ? "Não foi possível conectar ao servidor. Verifique a conexão e tente novamente." : cause instanceof Error ? cause.message : "Não foi possível carregar o relatório.");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     queueMicrotask(() => { void load(); });
     return () => { cancelled = true; };
-  }, [from, to]);
+  }, [from, to, retry]);
 
   return <>
     <section className="panel settings-shell">
@@ -57,7 +65,7 @@ export function SalesByPeriodReport() {
       <PeriodFilter from={from} to={to} onChange={({ from: nextFrom, to: nextTo }) => { setFrom(nextFrom); setTo(nextTo); }} />
     </section>
 
-    {error && <div className="auth-error">{error}</div>}
+    {error && <div className="auth-error" role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Tentar novamente</button></div>}
     {loading ? <div className="empty"><span>Carregando relatório…</span></div> : <>
       {summary && <section className="panel settings-shell">
         <div className="metric-cards">
@@ -70,7 +78,7 @@ export function SalesByPeriodReport() {
       </section>}
       <ReportTable
         title="Vendas por período"
-        subtitle={`De ${new Date(from).toLocaleDateString("pt-BR")} até ${new Date(to).toLocaleDateString("pt-BR")}`}
+        subtitle={`De ${formatDateInput(from)} até ${formatDateInput(to)}`}
         columns={columns}
         rows={rows}
         exportFileBaseName={`vendas-por-periodo-${from}-a-${to}`}
