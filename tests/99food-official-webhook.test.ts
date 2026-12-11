@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { id99FoodDelivery, parse99FoodEvent, verify99FoodSignature } from "../lib/99food-official-webhook.ts";
+import { id99FoodDelivery, parse99FoodEvent, signed99FoodAppIds, verify99FoodSignature } from "../lib/99food-official-webhook.ts";
 
 test("99Food signature verifies raw bytes and rejects altered payloads", () => {
   const secret = "test-secret";
@@ -10,6 +10,18 @@ test("99Food signature verifies raw bytes and rejects altered payloads", () => {
   assert.equal(verify99FoodSignature(body, signature, secret), true);
   assert.equal(verify99FoodSignature(Buffer.from('{"app_id":5764607785021474907}'), signature, secret), false);
   assert.equal(verify99FoodSignature(body, "bad", secret), false);
+});
+
+test("99Food keeps test and production signatures separated by app", () => {
+  const body = Buffer.from('{"app_id":5764607537482041392}');
+  const signature = createHash("md5").update(body).update("production-secret").digest("hex");
+  const apps = [
+    { appId: "5764607785021474907", secret: "test-secret" },
+    { appId: "5764607537482041392", secret: "production-secret" },
+  ];
+  assert.deepEqual(signed99FoodAppIds(body, signature, apps), ["5764607537482041392"]);
+  assert.deepEqual(signed99FoodAppIds(body, signature, apps.slice(0, 1)), []);
+  assert.notEqual(signed99FoodAppIds(body, signature, apps)[0], "5764607785021474907");
 });
 
 test("99Food event parser preserves 64-bit IDs exactly", () => {
