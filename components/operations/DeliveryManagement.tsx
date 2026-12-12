@@ -146,15 +146,15 @@ export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: {
       <div className="stat"><div><Truck /></div><section><b>{outForDelivery}</b><span>em rota</span></section></div>
       <div className="stat"><div><Bike /></div><section><b>{couriers.length}</b><span>entregadores disponíveis</span></section></div>
     </div>
-    {marketplaceAwaitingSale.length > 0 && <section className="panel marketplace-pending-panel" aria-labelledby="marketplace-pending-title">
-      <div className="marketplace-pending-heading"><div><span className="section-kicker">Conciliação de vendas</span><h2 id="marketplace-pending-title">Pedidos da plataforma sem venda registrada</h2></div><span className="marketplace-pending-count">{marketplaceAwaitingSale.length} {marketplaceAwaitingSale.length === 1 ? "pedido" : "pedidos"}</span></div>
+    {marketplaceAwaitingSale.length > 0 && <details className="panel marketplace-pending-panel">
+      <summary className="marketplace-pending-heading"><div><span className="section-kicker">Conciliação de vendas</span><h2>Pedidos concluídos sem venda registrada</h2></div><span className="marketplace-pending-count">{marketplaceAwaitingSale.length} {marketplaceAwaitingSale.length === 1 ? "pedido" : "pedidos"}</span></summary>
       <p className="marketplace-pending-note">Confirme no Gestor que o cliente pagou online antes de registrar. O valor é o bruto dos itens, sem taxas ou repasse da plataforma.</p>
       <div className="marketplace-pending-list">{marketplaceAwaitingSale.map(order => <article className="marketplace-pending-row" key={order.id}><div className="marketplace-pending-identity"><span className="marketplace-pending-platform">{marketplaceLabel(order.origin)}</span><strong>Pedido #{order.ifood?.displayId}</strong><span className="marketplace-pending-status">Concluído · venda não registrada</span><time className="marketplace-pending-date" dateTime={order.createdAt}>Registrado em {marketplaceDateTime.format(new Date(order.createdAt))}</time></div><div className="marketplace-pending-value"><span>Bruto dos itens</span><strong>{money((order.ifood?.subtotalCents ?? 0) / 100)}</strong></div><button className="secondary" disabled={saving} onClick={async () => {
       if (!window.confirm(`Confirma no Gestor do ${marketplaceLabel(order.origin)} que este pedido foi pago online? Registrar ${money((order.ifood?.subtotalCents ?? 0) / 100)} como venda bruta dos itens, sem considerar taxas ou repasse.`)) return;
       setSaving(true); setError("");
       try { const response = await fetch("/api/operations/delivery/marketplace-sale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId: order.id, confirmedTotalCents: order.ifood?.subtotalCents, paymentConfirmed: true }) }); const body = await response.json(); if (!response.ok) throw Error(body.error ?? "Não foi possível registrar a venda."); await load(); onToast("Venda bruta registrada no resumo do dia."); } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao registrar a venda."); } finally { setSaving(false); }
     }}>Registrar venda paga</button></article>)}</div>
-    </section>}
+    </details>}
     <div className="delivery-tools"><div><h2>Pedidos em andamento</h2><p>Selecione uma etapa ou busque pelo cliente.</p></div><button type="button" className="secondary" aria-expanded={showMap} onClick={() => setShowMap(current => !current)}><MapPin /> {showMap ? "Ocultar mapa" : "Ver mapa e entregadores"}</button></div>
     {showMap && <><div className="delivery-courier-status" aria-label="Última localização dos entregadores">{couriers.map(courier => {
       const location = courierLocations.find(point => point.courierId === courier.id);
