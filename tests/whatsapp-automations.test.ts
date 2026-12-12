@@ -8,6 +8,20 @@ test("WhatsApp automations keep the invite enabled and delivery notifications di
   assert.equal(defaultWhatsAppAutomation.PREPARING.enabled, false);
   assert.equal(defaultWhatsAppAutomation.OUT_FOR_DELIVERY.enabled, false);
   assert.equal(defaultWhatsAppAutomation.DELIVERED.enabled, false);
+  assert.equal(defaultWhatsAppAutomation.READY_FOR_PICKUP.enabled, false);
+  assert.equal(defaultWhatsAppAutomation.PICKUP_COMPLETED.enabled, false);
+});
+
+test("Existing store settings keep their enabled events when pickup rules are added", () => {
+  const existing = structuredClone(defaultWhatsAppAutomation) as Record<string, unknown>;
+  delete existing.READY_FOR_PICKUP;
+  delete existing.PICKUP_COMPLETED;
+  existing.PREPARING = { enabled: true, text: "Seu pedido está em preparo." };
+  const parsed = parseWhatsAppAutomation(existing);
+  assert.equal(parsed.PREPARING.enabled, true);
+  assert.equal(parsed.PREPARING.text, "Seu pedido está em preparo.");
+  assert.deepEqual(parsed.READY_FOR_PICKUP, defaultWhatsAppAutomation.READY_FOR_PICKUP);
+  assert.deepEqual(parsed.PICKUP_COMPLETED, defaultWhatsAppAutomation.PICKUP_COMPLETED);
 });
 
 test("Existing received-order template gains the structured item list", () => {

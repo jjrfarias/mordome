@@ -19,6 +19,8 @@ export async function dispatchDeliveryWhatsAppAutomation(orderId: string, event:
   if (!order || order.origin !== "ONLINE") return;
   // Mensagens de rota/entrega não se aplicam a retirada nem consumo na loja.
   if (order.fulfillment !== "DELIVERY" && (event === "OUT_FOR_DELIVERY" || event === "DELIVERED")) return;
+  if (order.fulfillment !== "PICKUP" && (event === "READY_FOR_PICKUP" || event === "PICKUP_COMPLETED")) return;
+  if (event === "PICKUP_COMPLETED" && (order.status !== "DELIVERED" || !order.saleId)) return;
   if (event === "INVITE_ACCOUNT" && (order.customerAccountId || !order.accountInviteOptIn)) return;
   const automation = await readWhatsAppAutomation(order.establishmentId);
   const rule = automation[event];

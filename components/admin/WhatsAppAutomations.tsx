@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, MessageSquare, PackageCheck, Send, UserPlus } from "lucide-react";
 
-type EventName = "ORDER_RECEIVED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "INVITE_ACCOUNT";
+type EventName = "ORDER_RECEIVED" | "PREPARING" | "READY_FOR_PICKUP" | "OUT_FOR_DELIVERY" | "DELIVERED" | "PICKUP_COMPLETED" | "INVITE_ACCOUNT";
 type Automation = Record<EventName, { enabled: boolean; text: string }>;
 const labels: Record<EventName, { title: string; note: string; icon: typeof MessageSquare }> = {
   ORDER_RECEIVED: { title: "Pedido recebido", note: "Enviada assim que o pedido online entra na fila.", icon: MessageSquare },
   PREPARING: { title: "Em preparo", note: "Enviada quando a cozinha inicia o preparo.", icon: PackageCheck },
+  READY_FOR_PICKUP: { title: "Pronto para retirada", note: "Enviada quando todos os itens da retirada estão prontos na cozinha.", icon: PackageCheck },
   OUT_FOR_DELIVERY: { title: "Saiu para entrega", note: "Enviada após a saída do entregador.", icon: Send },
   DELIVERED: { title: "Pedido concluído", note: "Enviada ao concluir a entrega e o pagamento.", icon: CheckCircle2 },
+  PICKUP_COMPLETED: { title: "Retirada concluída", note: "Enviada após o pagamento e fechamento da retirada.", icon: CheckCircle2 },
   INVITE_ACCOUNT: { title: "Convite para criar conta", note: "Somente para visitante que deu aceite explícito.", icon: UserPlus },
 };
 const events = Object.keys(labels) as EventName[];
@@ -45,7 +47,7 @@ export function WhatsAppAutomations({ establishmentId }: { establishmentId: stri
     setAutomation(current => current && ({ ...current, [event]: { ...current[event], text: `${current[event].text}${value}`.slice(0, 500) } }));
   }
   return <section className="panel settings-shell whatsapp-automations">
-    <div className="settings-shell-header"><div><span className="section-kicker">WhatsApp para delivery</span><h2>Automações de mensagens</h2><p>Escolha quais atualizações o cliente recebe e personalize cada texto.</p></div></div>
+    <div className="settings-shell-header"><div><span className="section-kicker">WhatsApp para pedidos online</span><h2>Automações de mensagens</h2><p>Escolha quais atualizações o cliente recebe e personalize cada texto.</p></div></div>
     <div className="automation-variables"><b>Variáveis:</b> <code>{"{{nome}}"}</code>, <code>{"{{pedido}}"}</code>, <code>{"{{estabelecimento}}"}</code> e <code>{"{{itens}}"}</code> (lista do pedido).</div>
     {!automation ? <p>Carregando…</p> : <div className="automation-list">
       {events.map(event => { const Icon = labels[event].icon; return <section key={event} className={`automation-card ${automation[event].enabled ? "enabled" : ""}`}>
