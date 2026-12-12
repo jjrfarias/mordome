@@ -11,6 +11,7 @@ type CategoryItem = { id: string; name: string; productCount: number };
 const parseMoney = (value: string) => Number(value.replace(/\./g, "").replace(",", "."));
 const formatMoney = (value: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 type IngredientOption = { id: string; name: string; priceDelta: number; active: boolean };
+type CatalogAdditional = IngredientOption & { productId: string; productName: string; groupId: string };
 type IngredientGroup = { id: string; productId: string; name: string; minSelections: number; maxSelections: number; active: boolean; options: IngredientOption[] };
 type ComboOption = { id: string; productId: string; productName: string; priceDelta: number; active: boolean };
 type ComboGroup = { id: string; productId: string; name: string; minSelections: number; maxSelections: number; active: boolean; options: ComboOption[] };
@@ -42,6 +43,7 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
   const [productQuery, setProductQuery] = useState("");
   const [productCategory, setProductCategory] = useState("");
   const [productChannel, setProductChannel] = useState<Channel | "">("");
+  const [catalogView, setCatalogView] = useState<"products" | "additionals">("products");
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -109,6 +111,7 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
         <div><span className="section-kicker">Oferta por unidade</span><h2>Cardápio</h2><span className="active-unit-label"><MapPin />{establishmentName}</span></div>
         <div className="settings-summary" aria-label={`${products.length} produtos cadastrados`}><span><i /> Nesta unidade</span><strong>{products.length}</strong></div>
       </div>
+      <details className="catalog-create-details"><summary>Cadastrar produto ou categoria</summary>
       <form className="catalog-create-form" onSubmit={createCategory}>
         <label className="field"><span>Nova categoria</span><input value={newCategory} onChange={event => setNewCategory(event.target.value)} minLength={2} maxLength={80} placeholder="Ex.: Pastéis especiais" /></label>
         <button type="submit" className="secondary" disabled={categorySaving || newCategory.trim().length < 2}><Plus />{categorySaving ? "Cadastrando…" : "Cadastrar categoria"}</button>
@@ -125,14 +128,15 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
         <ProductImageField imageUrl={imageUrl} onChange={setImageUrl} />
         <button className="primary catalog-add" disabled={!canCreate || saving}><PackagePlus />{saving ? "Incluindo…" : "Incluir produto"}</button>
       </form>
+      </details>
     </section>
 
     {error && <div className="auth-error" role="alert">{error}</div>}
-    {!loading && products.length > 0 ? <AdditionalCatalog products={products} /> : null}
-    {!loading && products.length > 0 ? <CategoryOrderPanel key={categories.map(item => item.id).join("|")} /> : null}
     {loading ? <div className="empty"><span>Carregando cardápio…</span></div> : null}
     {!loading && products.length === 0 ? <div className="big-empty"><PackagePlus /><h2>Cardápio vazio</h2><p>Cadastre o primeiro produto vendido nesta operação.</p></div> : null}
-    {!loading && products.length > 0 ? <>
+    {!loading && products.length > 0 ? <div className="catalog-view-tabs" role="tablist" aria-label="Seções do cardápio"><button type="button" role="tab" aria-selected={catalogView === "products"} className={catalogView === "products" ? "active" : ""} onClick={() => setCatalogView("products")}>Produtos</button><button type="button" role="tab" aria-selected={catalogView === "additionals"} className={catalogView === "additionals" ? "active" : ""} onClick={() => setCatalogView("additionals")}>Adicionais</button></div> : null}
+    {!loading && products.length > 0 && catalogView === "products" ? <>
+      <section className="catalog-section-heading"><div><span className="section-kicker">Itens cadastrados</span><h2>Produtos do cardápio</h2></div><span>{products.length} produtos</span></section>
       <section className="catalog-list-filters" aria-label="Pesquisar e filtrar produtos">
         <label className="field catalog-list-search"><span>Pesquisar produtos</span><div className="catalog-search-input"><Search size={18} /><input type="search" value={productQuery} onChange={event => setProductQuery(event.target.value)} placeholder="Nome, descrição ou categoria" /></div></label>
         <label className="field"><span>Categoria</span><select value={productCategory} onChange={event => setProductCategory(event.target.value)}><option value="">Todas as categorias</option>{[...new Set(products.map(product => product.category))].sort((a, b) => a.localeCompare(b, "pt-BR")).map(item => <option key={item} value={item}>{item}</option>)}</select></label>
@@ -141,15 +145,40 @@ export function CatalogManagement({ establishmentId, establishmentName }: { esta
       </section>
       {visibleProducts.length ? <section className="catalog-list">{visibleProducts.map(product => <CatalogRow key={product.id} product={product} categories={categories} onSaved={load} />)}</section> : <div className="big-empty"><Search /><h2>Nenhum produto encontrado</h2><p>Altere a pesquisa ou os filtros para ver outros produtos.</p><button type="button" className="secondary" onClick={() => { setProductQuery(""); setProductCategory(""); setProductChannel(""); }}>Limpar filtros</button></div>}
     </> : null}
+    {!loading && products.length > 0 && catalogView === "additionals" ? <AdditionalCatalog products={products} /> : null}
+    {!loading && products.length > 0 && catalogView === "products" ? <CategoryOrderPanel key={categories.map(item => item.id).join("|")} /> : null}
   </div>;
 }
 
 function AdditionalCatalog({ products }: { products: CatalogProduct[] }) {
+  const [options, setOptions] = useState<CatalogAdditional[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPrice, setEditPrice] = useState("");
   const [name, setName] = useState("");
   const [price, setPrice] = useState("0,00");
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const loadOptions = useCallback(async () => {
+    try {
+      const response = await fetch("/api/admin/catalog/additionals", { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível carregar os adicionais.");
+      setOptions(data.options);
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Não foi possível carregar os adicionais."); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadOptions();
+  }, [loadOptions]);
+  const grouped = new Map<string, CatalogAdditional[]>();
+  for (const option of options) {
+    const key = `${option.name.trim().toLocaleLowerCase("pt-BR")}\u0000${option.priceDelta}`;
+    grouped.set(key, [...(grouped.get(key) ?? []), option]);
+  }
   const eligible = products.filter(product => product.active && !product.isCombo);
   const amount = parseMoney(price);
   const valid = name.trim().length > 0 && Number.isFinite(amount) && amount >= 0 && selected.length > 0;
@@ -162,12 +191,35 @@ function AdditionalCatalog({ products }: { products: CatalogProduct[] }) {
       if (!response.ok) throw new Error(data.error ?? "Não foi possível cadastrar o adicional.");
       setMessage(`Adicional cadastrado em ${data.count} produto(s).`);
       setName(""); setPrice("0,00"); setSelected([]);
+      await loadOptions();
     } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Não foi possível cadastrar o adicional."); }
     finally { setBusy(false); }
   };
+  const saveExisting = async (items: CatalogAdditional[]) => {
+    const amount = parseMoney(editPrice);
+    if (!editName.trim() || !Number.isFinite(amount) || amount < 0 || busy) return;
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/admin/catalog/additionals", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ optionIds: items.map(item => item.id), name: editName.trim(), priceDelta: amount }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error ?? "Não foi possível editar o adicional.");
+      setEditingKey(null);
+      await loadOptions();
+      setMessage(`Adicional atualizado em ${data.count} produto(s).`);
+    } catch (cause) { setMessage(cause instanceof Error ? cause.message : "Não foi possível editar o adicional."); }
+    finally { setBusy(false); }
+  };
   return <section className="panel settings-shell ingredient-groups-panel">
-    <div className="settings-shell-header"><div><span className="section-kicker">Personalização dos produtos</span><h2>Cadastrar adicional</h2></div></div>
-    <p>Cadastre o adicional uma vez e escolha os produtos em que ele poderá ser selecionado.</p>
+    <div className="settings-shell-header"><div><span className="section-kicker">Personalização dos produtos</span><h2>Adicionais</h2><p>Edite nome e preço dos adicionais já criados em todos os produtos onde aparecem.</p></div></div>
+    <div className="catalog-additional-list">
+      {loading ? <p>Carregando adicionais…</p> : grouped.size === 0 ? <p>Nenhum adicional cadastrado.</p> : [...grouped].sort((a, b) => a[1][0].name.localeCompare(b[1][0].name, "pt-BR")).map(([key, items]) => <div className="catalog-additional-row" key={key}>
+        {editingKey === key ? <><label className="field"><span>Nome</span><input value={editName} maxLength={60} onChange={event => setEditName(event.target.value)} /></label><label className="field"><span>Preço</span><div className="money-input compact"><span>R$</span><input inputMode="decimal" value={editPrice} onChange={event => setEditPrice(event.target.value)} /></div></label></> : <div className="catalog-additional-name"><strong>{items[0].name}</strong><span>{formatMoney(items[0].priceDelta)}</span></div>}
+        <span className="catalog-additional-products">{items.length} produto(s): {items.map(item => item.productName).join(", ")}</span>
+        <div className="catalog-additional-actions">{editingKey === key ? <><button type="button" className="secondary" onClick={() => setEditingKey(null)}>Cancelar</button><button type="button" className="primary" disabled={busy || !editName.trim() || !Number.isFinite(parseMoney(editPrice)) || parseMoney(editPrice) < 0} onClick={() => void saveExisting(items)}>Salvar</button></> : <button type="button" className="secondary" onClick={() => { setEditingKey(key); setEditName(items[0].name); setEditPrice(items[0].priceDelta.toFixed(2).replace(".", ",")); }}>Editar adicional</button>}</div>
+      </div>)}
+    </div>
+    <details className="catalog-additional-create"><summary>Cadastrar novo adicional</summary>
+    <p>Cadastre uma vez e escolha os produtos em que ele poderá ser selecionado.</p>
     <div className="ingredient-group-create">
       <label className="field"><span>Nome do adicional</span><input value={name} maxLength={60} onChange={event => setName(event.target.value)} placeholder="Ex.: Catupiry extra" /></label>
       <label className="field"><span>Preço em cada produto</span><div className="money-input compact"><span>R$</span><input inputMode="decimal" value={price} onChange={event => setPrice(event.target.value)} /></div></label>
@@ -177,6 +229,7 @@ function AdditionalCatalog({ products }: { products: CatalogProduct[] }) {
       <div className="ingredient-product-picker">{eligible.map(product => <label className="check-line" key={product.id}><input type="checkbox" checked={selected.includes(product.id)} onChange={() => setSelected(current => current.includes(product.id) ? current.filter(id => id !== product.id) : [...current, product.id])} /><span>{product.name} <small>· {product.category}</small></span></label>)}</div>
     </fieldset>
     <button type="button" className="primary" disabled={!valid || busy} onClick={() => void save()}><Plus />{busy ? "Cadastrando…" : "Cadastrar adicional nos produtos selecionados"}</button>
+    </details>
     {message && <p role="status">{message}</p>}
   </section>;
 }
