@@ -11,6 +11,7 @@ export function WhatsAppKnowledge({ establishmentId }: { establishmentId: string
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/whatsapp/knowledge", { cache: "no-store" });
     if (!response.ok) throw Error("Não foi possível carregar as dúvidas.");
@@ -37,9 +38,17 @@ export function WhatsAppKnowledge({ establishmentId }: { establishmentId: string
       <label className="field"><span>Resposta para o cliente</span><textarea maxLength={500} rows={3} value={drafts[item.id] ?? ""} onChange={event => setDrafts(current => ({ ...current, [item.id]: event.target.value }))} placeholder="Escreva apenas informações confirmadas pela loja." /></label>
       <div className="whatsapp-connection-actions"><button className="primary" disabled={!!busy || (drafts[item.id] ?? "").trim().length < 2} onClick={() => void act({ action: "approve", questionId: item.id, answer: drafts[item.id] })}>Responder e aprovar</button><button className="secondary" disabled={!!busy} onClick={() => void act({ action: "dismiss", questionId: item.id })}>Descartar</button></div>
     </div>)}
-    <h3>Base aprovada ({knowledge.length})</h3>
-    {!knowledge.length && <p>As respostas aprovadas aparecerão aqui.</p>}
-    {knowledge.map(item => <div className="whatsapp-knowledge-item" key={item.id}><p><b>{item.question}</b></p><p>{item.answer}</p><button className="secondary" disabled={!!busy} onClick={() => void act({ action: "deactivate", knowledgeId: item.id })}>Desativar resposta</button></div>)}
+    <details className="whatsapp-approved-details">
+      <summary>Respostas aprovadas ({knowledge.length})</summary>
+      <div className="whatsapp-approved-content">
+        <p>Consulte ou desative respostas já aprovadas.</p>
+        {!!knowledge.length && <label className="field"><span>Buscar resposta</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Busque pela pergunta ou resposta" /></label>}
+        {!knowledge.length && <p>Nenhuma resposta aprovada.</p>}
+        <div className="whatsapp-approved-list">
+          {knowledge.filter(item => `${item.question} ${item.answer}`.toLocaleLowerCase("pt-BR").includes(search.trim().toLocaleLowerCase("pt-BR"))).map(item => <div className="whatsapp-knowledge-item" key={item.id}><p><b>{item.question}</b></p><p>{item.answer}</p><button className="secondary" disabled={!!busy} onClick={() => void act({ action: "deactivate", knowledgeId: item.id })}>Desativar resposta</button></div>)}
+        </div>
+      </div>
+    </details>
     {error && <p className="auth-error" role="alert">{error}</p>}
   </section>;
 }
