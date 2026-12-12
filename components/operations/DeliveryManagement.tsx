@@ -8,7 +8,7 @@ import { fulfillmentLabel, requiresDelivery, payableOrderStage, type OrderFulfil
 
 import { kitchenReady } from "@/lib/delivery-workflow";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bike, CircleDollarSign, MapPin, Minus, Package, Phone, Plus, Settings, Truck, X } from "lucide-react";
+import { Bike, CircleDollarSign, MapPin, Minus, Package, Phone, Plus, Search, Settings, Truck, X } from "lucide-react";
 import { money, IngredientGroup, SelectedIngredientOption } from "@/lib/domain";
 import { PaymentComposer, serializeCheckout, type SaleCheckout } from "./PaymentComposer";
 import { DeliveryMap } from "./DeliveryMap";
@@ -57,6 +57,9 @@ export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: {
   const [cancelIfoodOrder, setCancelIfoodOrder] = useState<Order | null>(null);
   const [cancelReasons, setCancelReasons] = useState<{ code: string; description: string }[]>([]);
   const [cancelReason, setCancelReason] = useState("");
+  const [stage, setStage] = useState<DeliveryStatus | "ALL">("ALL");
+  const [query, setQuery] = useState("");
+  const [showMap, setShowMap] = useState(false);
 
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -129,6 +132,8 @@ export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: {
   const marketplaceAwaitingSale = orders.filter(order => isMarketplaceOrder(order.origin) && order.status === "DELIVERED" && !order.saleId && order.ifood?.subtotalCents);
   const currentCheckoutOrder = checkoutOrder ? orders.find(order => order.id === checkoutOrder.id) ?? checkoutOrder : null;
   const outForDelivery = orders.filter(order => order.status === "OUT_FOR_DELIVERY").length;
+  const normalizedQuery = query.trim().toLocaleLowerCase("pt-BR");
+  const visibleOrders = active.filter(order => (stage === "ALL" || order.status === stage) && (!normalizedQuery || `${order.customerName} ${order.customerPhone} ${order.address} ${order.ifood?.displayId ?? ""}`.toLocaleLowerCase("pt-BR").includes(normalizedQuery)));
 
   return <div className="page-content">
     <div className="hero-row delivery-hero"><div><span className="section-kicker">Pedidos online e delivery</span><p>Entrega, retirada e consumo na loja, identificados por cliente.</p></div><div style={{ display: "flex", gap: 8 }}>{canManageDeliveryAreas && <button className="secondary" onClick={() => setManagingFood99(true)}><Settings /> 99Food oficial</button>}{canManageDeliveryAreas && <button className="secondary" onClick={() => setManagingAreas(true)}><Settings /> Áreas de entrega</button>}<button className="primary" onClick={() => setCreating(true)}><Plus /> Novo pedido</button></div></div>
@@ -150,7 +155,8 @@ export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: {
       try { const response = await fetch("/api/operations/delivery/marketplace-sale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId: order.id, confirmedTotalCents: order.ifood?.subtotalCents, paymentConfirmed: true }) }); const body = await response.json(); if (!response.ok) throw Error(body.error ?? "Não foi possível registrar a venda."); await load(); onToast("Venda bruta registrada no resumo do dia."); } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao registrar a venda."); } finally { setSaving(false); }
     }}>Registrar venda paga</button></article>)}</div>
     </section>}
-    <div className="delivery-courier-status" aria-label="Última localização dos entregadores">{couriers.map(courier => {
+    <div className="delivery-tools"><div><h2>Pedidos em andamento</h2><p>Selecione uma etapa ou busque pelo cliente.</p></div><button type="button" className="secondary" aria-expanded={showMap} onClick={() => setShowMap(current => !current)}><MapPin /> {showMap ? "Ocultar mapa" : "Ver mapa e entregadores"}</button></div>
+    {showMap && <><div className="delivery-courier-status" aria-label="Última localização dos entregadores">{couriers.map(courier => {
       const location = courierLocations.find(point => point.courierId === courier.id);
       const stale = location && lastRefreshAt - new Date(location.updatedAt).getTime() > 120000;
       return <span key={courier.id}><strong>{courier.name}</strong> · {location ? `${stale ? "Localização antiga" : "Atualizado"} às ${new Date(location.updatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "Sem localização"}</span>;
@@ -159,9 +165,11 @@ export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: {
       destinations={active.filter(order => order.destinationLat !== null && order.destinationLng !== null).map(order => ({ orderId: order.id, lat: order.destinationLat!, lng: order.destinationLng!, label: order.customerName }))}
       couriers={courierLocations.map(location => ({ courierId: location.courierId, lat: location.lat, lng: location.lng, label: couriers.find(candidate => candidate.id === location.courierId)?.name ?? "Entregador" }))}
       routes={active.filter(order => order.status === "OUT_FOR_DELIVERY" && order.courierId && order.destinationLat !== null && order.destinationLng !== null).map(order => ({ courierId: order.courierId!, destination: { lat: order.destinationLat!, lng: order.destinationLng! }, label: order.customerName }))}
-    />
-    {loading ? <div className="empty"><span>Carregando pedidos…</span></div> : active.length === 0 ? <div className="big-empty"><Package /><h2>Nenhum pedido ativo</h2><p>Crie um novo pedido de delivery para começar.</p></div> : <div className="kds-grid">
-      {boardColumns.flatMap(status => active.filter(order => order.status === status)).map(order => {
+    /></>}
+    <div className="delivery-filters" role="group" aria-label="Filtrar pedidos por etapa">{(["ALL", ...boardColumns] as const).map(option => <button key={option} type="button" className={stage === option ? "active" : ""} aria-pressed={stage === option} onClick={() => setStage(option)}>{option === "ALL" ? "Todos" : statusLabels[option]} <span>{option === "ALL" ? active.length : active.filter(order => order.status === option).length}</span></button>)}</div>
+    <label className="delivery-search"><Search aria-hidden="true" /><span className="sr-only">Buscar pedido</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar cliente, telefone, endereço ou nº iFood" /></label>
+    {loading ? <div className="empty"><span>Carregando pedidos…</span></div> : active.length === 0 ? <div className="big-empty"><Package /><h2>Nenhum pedido ativo</h2><p>Crie um novo pedido de delivery para começar.</p></div> : visibleOrders.length === 0 ? <div className="empty"><span>Nenhum pedido encontrado neste filtro.</span></div> : <div className="kds-grid">
+      {boardColumns.flatMap(status => visibleOrders.filter(order => order.status === status)).map(order => {
         const total = order.ifood ? order.ifood.subtotalCents / 100 : order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0) + order.deliveryFee;
         const delivery = requiresDelivery(order);
         const waitingKitchen = Boolean(order.kitchenOrderId) && !kitchenReady(order.kitchenStatus);
