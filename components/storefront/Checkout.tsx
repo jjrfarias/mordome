@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleCheck, LoaderCircle, MapPin, Store, Truck } from "lucide-react";
 import type { CartLine } from "@/lib/storefront/cart";
 import { addressIsComplete, deliveryFeeLabel, type DeliveryQuote } from "@/lib/storefront/delivery";
@@ -52,6 +52,7 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<CheckoutResult | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const close = () => {
     if (sending) return;
@@ -71,6 +72,7 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
     payment: !selectedOrderId && paymentMethods !== null && !form.paymentMethod,
   };
   const valid = lines.length > 0 && !Object.values(problems).some(Boolean);
+  const missing = [problems.name && "nome", problems.phone && "WhatsApp com DDD", problems.address && "endereço", problems.area && "região de entrega", problems.payment && "forma de pagamento"].filter(Boolean);
   const show = (key: keyof typeof problems) => submitted && problems[key];
   const addressLines = address ? formatAddressLines(address) : null;
   const feeLabel = deliveryFeeLabel(quote);
@@ -78,7 +80,15 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
   const submit = async () => {
     setSubmitted(true);
     setError("");
-    if (!valid || sending) return;
+    if (!valid) {
+      requestAnimationFrame(() => {
+        const first = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-checkout-invalid="true"]');
+        first?.scrollIntoView({ block: "center", behavior: "smooth" });
+        first?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    if (sending) return;
     setSending(true);
     try {
       setResult(await onSubmit({ ...form, fulfillment: selectedOrderId ? "dine_in" : fulfillment, addToOrderId: selectedOrderId || undefined, name: form.name.trim(), notes: form.notes.trim() }));
@@ -107,11 +117,15 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
   return <Dialog open={open} onClose={close} title="Finalizar pedido" description={isDemo ? "Ambiente de demonstração — nenhum pedido real é enviado." : establishmentName} size="lg" variant="sheet"
     footer={<>
       <div className={styles.checkoutTotal}><small>{selectedOrderId ? "Novos itens" : shownTotals.totalIsFinal ? "Total" : "Total sem entrega"}</small><b>{formatCents(shownTotals.totalCents)}</b></div>
-      <button type="button" className={cx(styles.primaryButton, styles.grow)} onClick={() => void submit()} disabled={sending || lines.length === 0} aria-busy={sending}>
-        {sending ? <><LoaderCircle aria-hidden className={styles.spin} />Enviando…</> : isDemo ? "Concluir demonstração" : "Enviar pedido"}
-      </button>
+      <div className={styles.checkoutSubmit}>
+        {submitted && !valid && <p className={styles.checkoutValidation} role="alert">Para enviar, confira: {missing.join(", ")}.</p>}
+        {error && <p className={styles.checkoutValidation} role="alert">{error}</p>}
+        <button type="button" className={styles.primaryButton} onClick={() => void submit()} disabled={sending || lines.length === 0} aria-busy={sending}>
+          {sending ? <><LoaderCircle aria-hidden className={styles.spin} />Enviando…</> : isDemo ? "Concluir demonstração" : "Enviar pedido"}
+        </button>
+      </div>
     </>}>
-    <form className={styles.checkout} noValidate onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <form ref={formRef} className={styles.checkout} noValidate onSubmit={event => { event.preventDefault(); void submit(); }}>
       <section className={styles.checkoutStep} aria-labelledby="checkout-identificacao">
         <h3 id="checkout-identificacao"><span aria-hidden>1</span>Identificação</h3>
         <div className={styles.formGrid}>
@@ -125,8 +139,9 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
           </label>
         </div>
         <p className={styles.formNote}>Usamos nome e telefone somente para preparar, entregar e confirmar este pedido.</p>
-        {!selectedOrderId && !customer && !isDemo && <label className={styles.field}>
-          <span><input type="checkbox" checked={form.accountInviteOptIn} onChange={event => setForm({ ...form, accountInviteOptIn: event.target.checked })} /> Quero receber no WhatsApp um convite para criar conta e participar de futuros programas desta loja.</span>
+        {!selectedOrderId && !customer && !isDemo && <label className={styles.checkoutInvite}>
+          <input type="checkbox" checked={form.accountInviteOptIn} onChange={event => setForm({ ...form, accountInviteOptIn: event.target.checked })} />
+          <span>Quero receber no WhatsApp um convite para criar conta e participar de futuros programas desta loja.</span>
         </label>}
       </section>
 
@@ -156,7 +171,7 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
       <section className={styles.checkoutStep} aria-labelledby="checkout-pagamento">
         <h3 id="checkout-pagamento"><span aria-hidden>3</span>Pagamento</h3>
         {selectedOrderId ? <p className={styles.formNote}>Os novos itens serão cobrados junto com a comanda aberta, no estabelecimento.</p> : paymentMethods ? <>
-          <div className={styles.paymentOptions} role="radiogroup" aria-label="Forma de pagamento">
+          <div className={styles.paymentOptions} role="radiogroup" aria-label="Forma de pagamento" data-checkout-invalid={show("payment") || undefined} tabIndex={show("payment") ? -1 : undefined}>
             {paymentMethods.map(method => <label key={method} className={cx(styles.choice, styles.choiceBox, form.paymentMethod === method && styles.choiceBoxActive)}>
               <input type="radio" name="pagamento" checked={form.paymentMethod === method} onChange={() => setForm({ ...form, paymentMethod: method })} />{method}
             </label>)}
@@ -179,7 +194,6 @@ export function Checkout({ customer, open, isDemo, lines, totals, pickupTotals, 
         </dl>
         {!isDemo && <p className={styles.formNote}>Preços e taxa são conferidos pelo estabelecimento ao registrar o pedido.</p>}
       </section>
-      {error && <p className={styles.formError} role="alert">{error}</p>}
     </form>
   </Dialog>;
 }
