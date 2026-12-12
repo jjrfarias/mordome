@@ -1,6 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { sendWhatsAppMessage } from "@/lib/whatsapp-gateway";
+import { sendWhatsAppMessageWhenReady } from "@/lib/whatsapp-gateway";
 import { formatWhatsAppOrderItems, parseWhatsAppAutomation, renderWhatsAppAutomation, type WhatsAppAutomation, type WhatsAppAutomationEventName } from "@/lib/whatsapp-automation-settings";
 
 export { automationEvents, automationSchema, defaultWhatsAppAutomation, parseWhatsAppAutomation, type WhatsAppAutomation, type WhatsAppAutomationEventName } from "@/lib/whatsapp-automation-settings";
@@ -30,14 +30,15 @@ export async function dispatchDeliveryWhatsAppAutomation(orderId: string, event:
     throw error;
   }
   try {
-    await sendWhatsAppMessage(order.establishmentId, order.customerPhone, renderWhatsAppAutomation(rule.text, {
+    await sendWhatsAppMessageWhenReady(order.establishmentId, order.customerPhone, renderWhatsAppAutomation(rule.text, {
       nome: order.customerName,
       pedido: `#${order.id.slice(-6).toUpperCase()}`,
       estabelecimento: order.establishment.name,
       itens: formatWhatsAppOrderItems(order.items),
     }));
     await db.whatsAppAutomationEvent.update({ where: { deliveryOrderId_event: { deliveryOrderId: order.id, event } }, data: { sentAt: new Date() } });
-  } catch {
+  } catch (error) {
+    console.warn("WHATSAPP_AUTOMATION_FAILED", event, error instanceof Error && (error.message === "WHATSAPP_UNAVAILABLE" || error.message === "WHATSAPP_RECIPIENT_UNAVAILABLE") ? error.message : error instanceof Error ? error.name : "unknown");
     await db.whatsAppAutomationEvent.update({ where: { deliveryOrderId_event: { deliveryOrderId: order.id, event } }, data: { failedAt: new Date() } }).catch(() => {});
   }
 }

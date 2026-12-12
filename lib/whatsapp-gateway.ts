@@ -80,7 +80,7 @@ async function start(unit: string) {
       const phone = jid.split("@")[0]?.replace(/\D/g, "");
       if (!text || !phone || !/^55[1-9]\d{10,11}$/.test(phone)) continue;
       void handleWhatsAppKnowledgeInbound({ establishmentId: unit, phone: phone.slice(2), messageId, text }, reply => sendWhatsAppMessageWhenReady(unit, phone, reply)).catch(error => {
-        console.warn("WHATSAPP_INBOUND_FAILED", error instanceof Error ? error.name : "unknown");
+        console.warn("WHATSAPP_INBOUND_FAILED", error instanceof Error && (error.message === "WHATSAPP_UNAVAILABLE" || error.message === "WHATSAPP_RECIPIENT_UNAVAILABLE") ? error.message : error instanceof Error ? error.name : "unknown");
       });
     }
   });
@@ -125,7 +125,7 @@ export async function sendWhatsAppMessage(unit: string, phone: string, text: str
   await connection.socket.sendMessage(recipient, { text: text.trim() });
 }
 
-async function sendWhatsAppMessageWhenReady(unit: string, phone: string, text: string) {
+export async function sendWhatsAppMessageWhenReady(unit: string, phone: string, text: string) {
   for (let attempt = 0; attempt < 12; attempt++) {
     try { await sendWhatsAppMessage(unit, phone, text); return; }
     catch (error) {
