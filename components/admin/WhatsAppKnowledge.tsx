@@ -31,13 +31,17 @@ export function WhatsAppKnowledge({ establishmentId }: { establishmentId: string
   }
   return <section className="panel settings-shell whatsapp-knowledge">
     <div className="settings-shell-header"><div><span className="section-kicker">Atendimento pelo WhatsApp</span><h2>Respostas confirmadas</h2><p>Quando uma dúvida não tem resposta segura, ela aparece aqui. Ao aprovar, a resposta é enviada ao cliente e passa a ser usada em perguntas semelhantes.</p></div></div>
-    <h3>Dúvidas aguardando atendente ({questions.length})</h3>
-    {!questions.length && <p>Nenhuma dúvida pendente.</p>}
-    {questions.map(item => <div className="whatsapp-knowledge-item" key={item.id}>
+    <details className="whatsapp-approved-details">
+      <summary>Dúvidas aguardando atendente ({questions.length})</summary>
+      <div className="whatsapp-approved-content whatsapp-approved-list">
+        {!questions.length && <p>Nenhuma dúvida pendente.</p>}
+        {questions.map(item => <div className="whatsapp-knowledge-item" key={item.id}>
       <p><b>{item.question}</b></p><small>Cliente: {item.phone} · {new Date(item.createdAt).toLocaleString("pt-BR")}</small>
       <label className="field"><span>Resposta para o cliente</span><textarea maxLength={500} rows={3} value={drafts[item.id] ?? ""} onChange={event => setDrafts(current => ({ ...current, [item.id]: event.target.value }))} placeholder="Escreva apenas informações confirmadas pela loja." /></label>
       <div className="whatsapp-connection-actions"><button className="primary" disabled={!!busy || (drafts[item.id] ?? "").trim().length < 2} onClick={() => void act({ action: "approve", questionId: item.id, answer: drafts[item.id] })}>Responder e aprovar</button><button className="secondary" disabled={!!busy} onClick={() => void act({ action: "dismiss", questionId: item.id })}>Descartar</button></div>
-    </div>)}
+        </div>)}
+      </div>
+    </details>
     <details className="whatsapp-approved-details">
       <summary>Respostas aprovadas ({knowledge.length})</summary>
       <div className="whatsapp-approved-content">
