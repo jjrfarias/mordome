@@ -1,3 +1,7 @@
+export function isWhatsAppGreeting(text: string) {
+  return /^(?:(?:oi|ola)[!?. ,]*)?(?:bom dia|boa tarde|boa noite|tudo bem|menu|cardapio|pedido)?[!?. ]*$/.test(text);
+}
+
 export function whatsappGreeting(input: { brand: string; unit: string; slogan: string; orderUrl: string }) {
   const brand = input.brand.trim().slice(0, 80) || "Nossa loja";
   const unit = input.unit.trim().slice(0, 60);

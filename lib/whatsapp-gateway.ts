@@ -9,9 +9,10 @@ import { interactiveChoiceText } from "@/lib/whatsapp-ordering-helpers";
 type Status = "DISCONNECTED" | "CONNECTING" | "QR" | "READY";
 type Archive = { creds: AuthenticationCreds; keys: Record<string, unknown> };
 type Connection = { socket: WASocket; status: Status; qr?: string; reconnect?: ReturnType<typeof setTimeout> };
-type GlobalConnections = { clients: Map<string, Connection> };
+type GlobalConnections = { clients: Map<string, Connection>; starting: Map<string, Promise<Connection>> };
 const globalConnections = globalThis as unknown as { mordomeWhatsApp?: GlobalConnections };
-const connections = globalConnections.mordomeWhatsApp ?? { clients: new Map<string, Connection>() };
+const connections = globalConnections.mordomeWhatsApp ?? { clients: new Map<string, Connection>(), starting: new Map<string, Promise<Connection>>() };
+connections.starting ??= new Map<string, Promise<Connection>>();
 if (process.env.NODE_ENV !== "production") globalConnections.mordomeWhatsApp = connections;
 const logger = pino({ level: "silent" });
 
@@ -53,7 +54,7 @@ async function authState(unit: string): Promise<{ state: AuthenticationState; sa
   }, save };
 }
 
-async function start(unit: string) {
+async function createConnection(unit: string) {
   const existing = connections.clients.get(unit);
   if (existing) return existing;
   await db.whatsAppConnection.upsert({ where: { establishmentId: unit }, create: { establishmentId: unit, enabled: true }, update: { enabled: true } });
@@ -65,7 +66,7 @@ async function start(unit: string) {
   socket.ev.on("creds.update", () => { void save().catch(() => {}); });  socket.ev.on("messages.upsert", ({ type, messages }) => {
     if (type !== "notify") return;
     for (const message of messages) {
-      const jid = message.key.remoteJidAlt ?? message.key.remoteJid;
+      const jid = [message.key.remoteJidAlt, message.key.remoteJid].find(value => value?.endsWith("@s.whatsapp.net"));
       const messageId = message.key.id;
       if (message.key.fromMe || !jid || !messageId || !jid.endsWith("@s.whatsapp.net")) continue;
       const content = message.message;
@@ -85,19 +86,32 @@ async function start(unit: string) {
     }
   });
   socket.ev.on("connection.update", update => { void (async () => {
-    if (update.qr) { connection.status = "QR"; connection.qr = await QRCode.toDataURL(update.qr); }
-    if (update.connection === "open") { connection.status = "READY"; connection.qr = undefined; }
-    if (update.connection !== "close") return;
-    connections.clients.delete(unit);
+    if (update.qr && connections.clients.get(unit) === connection) { const qr = await QRCode.toDataURL(update.qr); if (connections.clients.get(unit) === connection) { connection.status = "QR"; connection.qr = qr; } }
+    if (update.connection === "open" && connections.clients.get(unit) === connection) { connection.status = "READY"; connection.qr = undefined; }
+    if (update.connection !== "close" || connections.clients.get(unit) !== connection) return;
+    connection.status = "CONNECTING";
+    connection.qr = undefined;
     const code = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
     if (code === DisconnectReason.loggedOut) {
+      connection.status = "DISCONNECTED";
       await db.whatsAppConnection.update({ where: { establishmentId: unit }, data: { enabled: false, credentialsCiphertext: null } });
+      if (connections.clients.get(unit) === connection) connections.clients.delete(unit);
       return;
     }
     await db.whatsAppConnection.update({ where: { establishmentId: unit }, data: { updatedAt: new Date() } });
-    connection.reconnect = setTimeout(() => { void resume(unit); }, 3000);
+    if (connections.clients.get(unit) === connection) connections.clients.delete(unit);
+    connection.reconnect = setTimeout(() => { void resume(unit).catch(() => {}); }, 3000);
   })().catch(() => {}); });
   return connection;
+}
+function start(unit: string): Promise<Connection> {
+  const existing = connections.clients.get(unit);
+  if (existing) return Promise.resolve(existing);
+  const pending = connections.starting.get(unit);
+  if (pending) return pending;
+  const task = createConnection(unit).finally(() => connections.starting.delete(unit));
+  connections.starting.set(unit, task);
+  return task;
 }
 
 export async function resumeEnabledWhatsAppConnections() {
@@ -106,7 +120,7 @@ export async function resumeEnabledWhatsAppConnections() {
 }
 async function resume(unit: string) {
   const row = await db.whatsAppConnection.findUnique({ where: { establishmentId: unit }, select: { enabled: true } });
-  if (row?.enabled && !connections.clients.has(unit)) await start(unit);
+  if (row?.enabled) await start(unit);
 }
 
 function whatsappRecipient(value: string) {
@@ -139,6 +153,7 @@ export async function sendWhatsAppMessageWhenReady(unit: string, phone: string, 
 export async function whatsappGateway(unit: string, action: "status" | "resume" | "connect" | "disconnect" | "send-code", payload: Record<string, string> = {}) {
   if (!customerLoginConfigured()) throw Error("WHATSAPP_UNAVAILABLE");
   if (action === "disconnect") {
+    await connections.starting.get(unit)?.catch(() => {});
     const connection = connections.clients.get(unit);
     if (connection?.reconnect) clearTimeout(connection.reconnect);
     connections.clients.delete(unit);
@@ -149,7 +164,10 @@ export async function whatsappGateway(unit: string, action: "status" | "resume" 
   if (action === "connect") await start(unit);
   if (action === "resume") await resume(unit);
   const connection = connections.clients.get(unit);
-  if (action !== "send-code") return { status: connection?.status ?? "DISCONNECTED", qr: connection?.status === "QR" ? connection.qr : undefined };
+  if (action !== "send-code") {
+    const enabled = connection ? true : (await db.whatsAppConnection.findUnique({ where: { establishmentId: unit }, select: { enabled: true } }))?.enabled ?? false;
+    return { status: connection?.status ?? (enabled ? "CONNECTING" : "DISCONNECTED"), qr: connection?.status === "QR" ? connection.qr : undefined };
+  }
   if (connection?.status !== "READY" || !/^55[1-9]{2}9\d{8}$/.test(payload.phone ?? "") || !/^\d{6}$/.test(payload.code ?? "")) throw Error("WHATSAPP_UNAVAILABLE");
   await sendWhatsAppMessage(unit, payload.phone, `Seu código de acesso ao Mordomê é ${payload.code}. Validade: 5 minutos. Não compartilhe. Se não solicitou, ignore.`);
   return { status: "READY" as const };
