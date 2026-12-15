@@ -1,17 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export function WhatsAppConnection({ establishmentId }: { establishmentId: string }) {
   const [data, setData] = useState<{ configured: boolean; status?: string; qr?: string; orderingEnabled?: boolean } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const requestNumber = useRef(0);
   const load = useCallback(async () => {
+    const request = ++requestNumber.current;
     try {
       const response = await fetch("/api/admin/whatsapp", { cache: "no-store" });
       if (!response.ok) throw Error("Não foi possível consultar a conexão.");
-      setData(await response.json()); setError("");
-    } catch { setError("Não foi possível consultar a conexão. Tentaremos novamente."); }
+      const result = await response.json();
+      if (request !== requestNumber.current) return;
+      setData(result); setCheckedAt(new Date()); setError("");
+    } catch { if (request === requestNumber.current) { setCheckedAt(null); setError("Não foi possível confirmar o status. Tentaremos novamente."); } }
   }, []);
   useEffect(() => { queueMicrotask(() => { void load(); }); const timer = setInterval(() => void load(), 5000); return () => clearInterval(timer); }, [establishmentId, load]);
   async function act(action: string, enabled?: boolean) {
@@ -23,10 +28,11 @@ export function WhatsAppConnection({ establishmentId }: { establishmentId: strin
     finally { setSaving(false); }
   }
   const labels: Record<string, string> = { READY: "Conectado", QR: "Leia o QR Code", CONNECTING: "Conectando…", DISCONNECTED: "Desconectado", UNAVAILABLE: "Serviço indisponível" };
-  const status = labels[data?.status ?? ""] ?? "Desconectado";
-  const connected = data?.status === "READY";
+  const status = checkedAt ? labels[data?.status ?? ""] ?? "Status desconhecido" : "Status não confirmado";
+  const connected = Boolean(checkedAt && data?.status === "READY");
   return <section className="panel settings-shell whatsapp-connection">
     <div className="settings-shell-header"><div><span className="section-kicker">Canal de atendimento</span><h2>WhatsApp</h2><p>Usado para o acesso do cliente e para as mensagens automáticas do delivery.</p></div>{data?.configured && <span className={`status-pill ${connected ? "status-active" : "status-inactive"}`} role="status">{status}</span>}</div>
+    {data?.configured && <p className="whatsapp-status-detail">{data.status === "CONNECTING" ? "Reconectando ao WhatsApp. A sessão está salva; aguarde a confirmação antes de enviar mensagens." : data.status === "READY" && checkedAt ? `Conexão confirmada às ${checkedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.` : data.status === "DISCONNECTED" ? "WhatsApp desligado nesta unidade. Use Conectar WhatsApp para iniciar." : data.status === "QR" ? "Leia o QR Code para concluir a conexão." : "Aguardando uma nova verificação da conexão."} <button type="button" className="secondary" disabled={saving} onClick={() => void load()}>Verificar agora</button></p>}
     <div className="whatsapp-connection-note"><b>Número da unidade</b><span>O sistema lê mensagens recebidas para responder com informações confirmadas. Dúvidas sem resposta segura são encaminhadas para revisão no painel.</span></div>
     {!data ? <p>Carregando…</p> : !data.configured ? <p className="auth-error">A chave de acesso ainda precisa ser configurada para ativar o WhatsApp.</p> : <>
       {data.status === "QR" && data.qr?.startsWith("data:image/png;base64,") && <>
@@ -34,9 +40,9 @@ export function WhatsAppConnection({ establishmentId }: { establishmentId: strin
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <div className="whatsapp-qr"><img src={data.qr} alt="QR Code para conectar o WhatsApp desta unidade" width={256} height={256} /><p>No WhatsApp: <b>Aparelhos conectados → Conectar um aparelho</b>. Não compartilhe este QR.</p></div>
       </>}
-<label className="whatsapp-ordering-toggle"><input type="checkbox" checked={data.orderingEnabled ?? false} disabled={saving || !connected} onChange={event => void act("set-ordering", event.target.checked)} /><span><b>Atendimento com respostas confirmadas</b><small>Responde a dúvidas conhecidas, envia o link de pedidos e encaminha perguntas novas ao atendente para aprovação.</small></span></label>
+<label className="whatsapp-ordering-toggle"><input type="checkbox" checked={data.orderingEnabled ?? false} disabled={saving || !connected} onChange={event => void act("set-ordering", event.target.checked)} /><span><b>Atendimento com respostas confirmadas</b><small>Responde a saudações com o link do cardápio, responde a dúvidas conhecidas e registra perguntas novas para revisão.</small></span></label>
             <div className="whatsapp-connection-actions">
-        <button className="primary" disabled={saving || data.status === "READY"} onClick={() => void act("connect")}>Conectar WhatsApp</button>
+        <button className="primary" disabled={saving || data.status === "READY" || data.status === "CONNECTING"} onClick={() => void act("connect")}>Conectar WhatsApp</button>
         <button className="secondary" disabled={saving || data.status === "DISCONNECTED"} onClick={() => { if (confirm("Desconectar o WhatsApp? Novos códigos ficarão indisponíveis até reconectar.")) void act("disconnect"); }}>Desconectar</button>
       </div>
     </>}

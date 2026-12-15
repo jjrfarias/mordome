@@ -2,11 +2,10 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { isOrderIntent, matchApprovedAnswer } from "@/lib/whatsapp-knowledge-match";
 import { normalizeWhatsAppText, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
-import { whatsappGreeting } from "@/lib/whatsapp-greeting";
+import { isWhatsAppGreeting, whatsappGreeting } from "@/lib/whatsapp-greeting";
 
 const DAY = 24 * 60 * 60 * 1000;
 const IDLE = 30 * 60 * 1000;
-const greeting = /^(oi|ola|bom dia|boa tarde|boa noite|tudo bem|menu|cardapio|pedido)[!?. ]*$/;
 const greetingPrefix = /^(oi|ola|bom dia|boa tarde|boa noite)[!?. ,]+/;
 const linkRequest = /\b(cardapio|catalogo|link|site|pedido online|fazer pedido)\b/;
 
@@ -19,6 +18,8 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
   if (!connection?.orderingEnabled) return;
   try { await db.whatsAppInboundReceipt.create({ data: { establishmentId: input.establishmentId, messageId: input.messageId, expiresAt: new Date(Date.now() + DAY) } }); }
   catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return; throw error; }
+
+  try {
 
   const now = new Date();
   const key = { establishmentId_phone: { establishmentId: input.establishmentId, phone: input.phone } };
@@ -33,7 +34,7 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
   await db.whatsAppOrderingSession.upsert({ where: key, create: { establishmentId: input.establishmentId, phone: input.phone, state: { startedAt: sessionStart.toISOString(), orderId: keepOrder ? order.id : null }, expiresAt: new Date(now.getTime() + (keepOrder ? DAY : IDLE)) }, update: { state: { startedAt: sessionStart.toISOString(), orderId: keepOrder ? order.id : null }, expiresAt: new Date(now.getTime() + (keepOrder ? DAY : IDLE)) } });
 
   const orderUrl = publicOrderUrl(input.establishmentId);
-  if (greeting.test(text)) {
+  if (isWhatsAppGreeting(text)) {
     const store = await db.establishment.findUnique({ where: { id: input.establishmentId }, select: { name: true, organization: { select: { name: true } }, tvConfig: { select: { slogan: true } } } });
     await send(whatsappGreeting({ brand: store?.organization.name ?? "Nossa loja", unit: store?.name ?? "", slogan: store?.tvConfig?.slogan ?? "", orderUrl }));
     return;
@@ -54,5 +55,10 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
   if (!pending) {
     const recent = await db.whatsAppQuestion.count({ where: { establishmentId: input.establishmentId, phone: input.phone, createdAt: { gt: new Date(Date.now() - DAY) } } });
     if (recent < 10) await db.whatsAppQuestion.create({ data: { establishmentId: input.establishmentId, phone: input.phone, question: original } });
+  }
+  } catch (error) {
+    // A reconnect may interrupt the reply. Permit WhatsApp to redeliver this message.
+    await db.whatsAppInboundReceipt.deleteMany({ where: { establishmentId: input.establishmentId, messageId: input.messageId } }).catch(() => {});
+    throw error;
   }
 }

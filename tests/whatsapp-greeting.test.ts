@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { whatsappGreeting } from "../lib/whatsapp-greeting.ts";
+import { isWhatsAppGreeting, whatsappGreeting } from "../lib/whatsapp-greeting.ts";
+
+test("saudações comuns recebem a mensagem inicial; dúvidas não", () => {
+  assert.equal(isWhatsAppGreeting("oi, boa noite!"), true);
+  assert.equal(isWhatsAppGreeting("bom dia"), true);
+  assert.equal(isWhatsAppGreeting("cardapio"), true);
+  assert.equal(isWhatsAppGreeting("oi, vocês aceitam pix?"), false);
+});
 
 test("saudação usa marca, unidade, slogan e link sem menu numerado", () => {
   const text = whatsappGreeting({ brand: "Ponto do Recheio", unit: "Liberdade", slogan: "Bateu a Fome? Achou o Ponto!", orderUrl: "https://mordome.jordaoconsultoria.com/pedido-online/loja" });
