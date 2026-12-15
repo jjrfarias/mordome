@@ -11,9 +11,10 @@ type Archive = { creds: AuthenticationCreds; keys: Record<string, unknown> };
 type Connection = { socket: WASocket; status: Status; qr?: string; reconnect?: ReturnType<typeof setTimeout> };
 type GlobalConnections = { clients: Map<string, Connection>; starting: Map<string, Promise<Connection>> };
 const globalConnections = globalThis as unknown as { mordomeWhatsApp?: GlobalConnections };
-const connections = globalConnections.mordomeWhatsApp ?? { clients: new Map<string, Connection>(), starting: new Map<string, Promise<Connection>>() };
+// Next bundles instrumentation and route handlers separately in production. They must
+// share the same sockets, or each bundle starts a competing WhatsApp session.
+const connections = globalConnections.mordomeWhatsApp ??= { clients: new Map<string, Connection>(), starting: new Map<string, Promise<Connection>>() };
 connections.starting ??= new Map<string, Promise<Connection>>();
-if (process.env.NODE_ENV !== "production") globalConnections.mordomeWhatsApp = connections;
 const logger = pino({ level: "silent" });
 
 export const customerLoginConfigured = () => Boolean((process.env.CUSTOMER_AUTH_SECRET?.length ?? 0) >= 32);
@@ -101,7 +102,7 @@ async function createConnection(unit: string) {
     await db.whatsAppConnection.update({ where: { establishmentId: unit }, data: { updatedAt: new Date() } });
     if (connections.clients.get(unit) === connection) connections.clients.delete(unit);
     connection.reconnect = setTimeout(() => { void resume(unit).catch(() => {}); }, 3000);
-  })().catch(() => {}); });
+  })().catch(error => { console.warn("WHATSAPP_CONNECTION_UPDATE_FAILED", unit, error instanceof Error ? error.name : "unknown"); }); });
   return connection;
 }
 function start(unit: string): Promise<Connection> {
