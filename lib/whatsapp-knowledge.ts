@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { isOrderIntent, matchApprovedAnswer } from "@/lib/whatsapp-knowledge-match";
 import { normalizeWhatsAppText, publicOrderUrl } from "@/lib/whatsapp-ordering-helpers";
-import { isWhatsAppGreeting, whatsappGreeting } from "@/lib/whatsapp-greeting";
+import { isWhatsAppGreeting, shouldSendWhatsAppClosedNotice, whatsappClosedMessage, whatsappGreeting } from "@/lib/whatsapp-greeting";
 
 const DAY = 24 * 60 * 60 * 1000;
 const IDLE = 30 * 60 * 1000;
@@ -14,7 +14,7 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
   const text = normalizeWhatsAppText(original);
   const inquiry = text.replace(greetingPrefix, "").trim() || text;
   if (!text || text.length > 500) return;
-  const connection = await db.whatsAppConnection.findUnique({ where: { establishmentId: input.establishmentId }, select: { orderingEnabled: true } });
+  const connection = await db.whatsAppConnection.findUnique({ where: { establishmentId: input.establishmentId }, select: { orderingEnabled: true, serviceOpen: true, serviceClosedAt: true } });
   if (!connection?.orderingEnabled) return;
   try { await db.whatsAppInboundReceipt.create({ data: { establishmentId: input.establishmentId, messageId: input.messageId, expiresAt: new Date(Date.now() + DAY) } }); }
   catch (error) { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return; throw error; }
@@ -24,7 +24,14 @@ export async function handleWhatsAppKnowledgeInbound(input: { establishmentId: s
   const now = new Date();
   const key = { establishmentId_phone: { establishmentId: input.establishmentId, phone: input.phone } };
   const saved = await db.whatsAppOrderingSession.findUnique({ where: key });
-  const previous = saved?.state && typeof saved.state === "object" && !Array.isArray(saved.state) ? saved.state as { startedAt?: string; orderId?: string } : {};
+  const previous = saved?.state && typeof saved.state === "object" && !Array.isArray(saved.state) ? saved.state as { startedAt?: string; orderId?: string; closedNoticeAt?: string } : {};
+  if (!connection.serviceOpen) {
+    if (!shouldSendWhatsAppClosedNotice({ lastNoticeAt: previous.closedNoticeAt, closedAt: connection.serviceClosedAt, sessionExpiresAt: saved?.expiresAt ?? null, now })) return;
+    const store = await db.establishment.findUnique({ where: { id: input.establishmentId }, select: { name: true, organization: { select: { name: true } } } });
+    await send(whatsappClosedMessage(store?.organization.name ?? "Nossa loja", store?.name ?? ""));
+    await db.whatsAppOrderingSession.upsert({ where: key, create: { establishmentId: input.establishmentId, phone: input.phone, state: { ...previous, closedNoticeAt: now.toISOString() }, expiresAt: new Date(now.getTime() + IDLE) }, update: { state: { ...previous, closedNoticeAt: now.toISOString() }, expiresAt: saved?.expiresAt && saved.expiresAt > now ? saved.expiresAt : new Date(now.getTime() + IDLE) } });
+    return;
+  }
   const startedAt = previous.startedAt && !Number.isNaN(Date.parse(previous.startedAt)) ? new Date(previous.startedAt) : saved?.createdAt ?? now;
   const trackedOrder = previous.orderId ? await db.deliveryOrder.findFirst({ where: { id: previous.orderId, establishmentId: input.establishmentId, customerPhone: input.phone }, select: { id: true, status: true } }) : null;
   const order = trackedOrder ?? (saved ? await db.deliveryOrder.findFirst({ where: { establishmentId: input.establishmentId, customerPhone: input.phone, createdAt: { gte: startedAt }, status: { notIn: ["DELIVERED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, status: true } }) : null);
