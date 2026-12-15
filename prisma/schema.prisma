@@ -1925,6 +1925,8 @@ model WhatsAppConnection {
   credentialsCiphertext String?
   automation Json?
   orderingEnabled Boolean @default(false)
+  serviceOpen Boolean @default(true)
+  serviceClosedAt DateTime?
   updatedAt DateTime @updatedAt
   establishment Establishment @relation(fields: [establishmentId], references: [id])
 }

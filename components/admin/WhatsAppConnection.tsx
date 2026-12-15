@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function WhatsAppConnection({ establishmentId }: { establishmentId: string }) {
-  const [data, setData] = useState<{ configured: boolean; status?: string; qr?: string; orderingEnabled?: boolean } | null>(null);
+  const [data, setData] = useState<{ configured: boolean; status?: string; qr?: string; orderingEnabled?: boolean; serviceOpen?: boolean; closedMessage?: string } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -19,10 +19,10 @@ export function WhatsAppConnection({ establishmentId }: { establishmentId: strin
     } catch { if (request === requestNumber.current) { setCheckedAt(null); setError("Não foi possível confirmar o status. Tentaremos novamente."); } }
   }, []);
   useEffect(() => { queueMicrotask(() => { void load(); }); const timer = setInterval(() => void load(), 5000); return () => clearInterval(timer); }, [establishmentId, load]);
-  async function act(action: string, enabled?: boolean) {
+  async function act(action: string, enabled?: boolean, open?: boolean) {
     setSaving(true); setError("");
     try {
-      const response = await fetch("/api/admin/whatsapp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, enabled }) });
+      const response = await fetch("/api/admin/whatsapp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, enabled, open }) });
       const result = await response.json(); if (!response.ok) throw Error(result.error); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha na conexão."); }
     finally { setSaving(false); }
@@ -40,6 +40,12 @@ export function WhatsAppConnection({ establishmentId }: { establishmentId: strin
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <div className="whatsapp-qr"><img src={data.qr} alt="QR Code para conectar o WhatsApp desta unidade" width={256} height={256} /><p>No WhatsApp: <b>Aparelhos conectados → Conectar um aparelho</b>. Não compartilhe este QR.</p></div>
       </>}
+      <div className="whatsapp-service-state">
+        <div><span className="section-kicker">Atendimento da unidade</span><h3>{data.serviceOpen === false ? "Fechado" : "Aberto"}</h3><p>Quando estiver fechado, o atendimento automático envia o aviso abaixo no primeiro contato do cliente.</p></div>
+        <div className="whatsapp-connection-actions"><button type="button" className={data.serviceOpen === false ? "secondary" : "primary"} disabled={saving || data.serviceOpen !== false} onClick={() => void act("set-service-open", undefined, true)}>Marcar como aberto</button><button type="button" className={data.serviceOpen === false ? "primary" : "secondary"} disabled={saving || data.serviceOpen === false} onClick={() => void act("set-service-open", undefined, false)}>Marcar como fechado</button></div>
+        <p className="whatsapp-closed-preview"><b>Mensagem quando fechado</b><span>{data.closedMessage}</span></p>
+        {!data.orderingEnabled && <p>Ative “Atendimento com respostas confirmadas” para enviar este aviso aos clientes.</p>}
+      </div>
 <label className="whatsapp-ordering-toggle"><input type="checkbox" checked={data.orderingEnabled ?? false} disabled={saving || !connected} onChange={event => void act("set-ordering", event.target.checked)} /><span><b>Atendimento com respostas confirmadas</b><small>Responde a saudações com o link do cardápio, responde a dúvidas conhecidas e registra perguntas novas para revisão.</small></span></label>
             <div className="whatsapp-connection-actions">
         <button className="primary" disabled={saving || data.status === "READY" || data.status === "CONNECTING"} onClick={() => void act("connect")}>Conectar WhatsApp</button>

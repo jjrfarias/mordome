@@ -1,6 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isWhatsAppGreeting, whatsappGreeting } from "../lib/whatsapp-greeting.ts";
+import { isWhatsAppGreeting, shouldSendWhatsAppClosedNotice, whatsappClosedMessage, whatsappGreeting } from "../lib/whatsapp-greeting.ts";
+
+test("aviso de fechado tem identidade da unidade e não oferece pedido", () => {
+  const message = whatsappClosedMessage("Ponto do Recheio", "Liberdade");
+  assert.match(message, /Ponto do Recheio.*Liberdade/);
+  assert.match(message, /Estamos fechados/);
+  assert.doesNotMatch(message, /pedido-online|cardápio/);
+  assert.ok(message.length <= 600);
+});
+
+test("aviso de fechado não repete na sessão, mas volta após reabrir e fechar", () => {
+  const now = new Date("2026-12-15T12:00:00Z");
+  const sessionExpiresAt = new Date("2026-12-15T12:20:00Z");
+  const lastNoticeAt = "2026-12-15T11:55:00Z";
+  assert.equal(shouldSendWhatsAppClosedNotice({ now, sessionExpiresAt, lastNoticeAt, closedAt: new Date("2026-12-15T11:50:00Z") }), false);
+  assert.equal(shouldSendWhatsAppClosedNotice({ now, sessionExpiresAt, lastNoticeAt, closedAt: new Date("2026-12-15T11:58:00Z") }), true);
+  assert.equal(shouldSendWhatsAppClosedNotice({ now, sessionExpiresAt: new Date("2026-12-15T11:59:00Z"), lastNoticeAt, closedAt: new Date("2026-12-15T11:50:00Z") }), true);
+});
 
 test("saudações comuns recebem a mensagem inicial; dúvidas não", () => {
   assert.equal(isWhatsAppGreeting("oi, boa noite!"), true);
