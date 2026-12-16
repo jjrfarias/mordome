@@ -14,6 +14,8 @@ import { ChefHat, ChevronLeft, CircleDollarSign, Clock3, LayoutGrid, Minus, Plus
 import { money, IngredientGroup, SelectedIngredientOption } from "@/lib/domain";
 import { PaymentComposer, serializeCheckout, type SaleCheckout } from "./PaymentComposer";
 import { IngredientPicker } from "./IngredientPicker";
+import { useContext } from "react";
+import { ComputerPrint } from "./PrinterChoice";
 import { printDanfe, printKitchenOrder, printReceipt } from "@/lib/integrations/print-client";
 import type { FiscalPrintInfo } from "@/lib/fiscal/print-info";
 import { ReasonSelect } from "./ReasonSelect";
@@ -48,6 +50,7 @@ function orderAge(tabs: Tab[], now: number) {
 type ReceiptTemplate = { headerText: string | null; footerText: string | null; showDocument: boolean; paperWidth: number; establishmentDocument: string | null };
 
 export function FloorManagement({ establishmentId, establishmentName, printerDriver, printTemplate, mode, canCancelSentItems, canReprint, onFinishSale, onToast }: { establishmentId: string; establishmentName: string; printerDriver: string; printTemplate?: ReceiptTemplate; mode: "salon" | "kitchen"; canCancelSentItems: boolean; canReprint: boolean; onFinishSale: (items: { id: string; quantity: number }[], checkout: SaleCheckout, table: number, tabId: string, keepTableOpen?: boolean) => Promise<{ ok: boolean; fiscal: FiscalPrintInfo; automaticReceipt?: boolean }>; onToast: (message: string) => void }) {
+  const computerPrint = useContext(ComputerPrint);
   const requestVersion = useRef(0);
   const [syncError, setSyncError] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot>({ tables: [], orders: [], stations: [] });
@@ -94,10 +97,10 @@ export function FloorManagement({ establishmentId, establishmentName, printerDri
   const sendOrder = async (tabId: string, tableNumber: number, printKitchen: boolean, takeaway: boolean) => {
     const knownOrderIds = new Set(snapshot.orders.map(order => order.id)); requestVersion.current++; setSaving(true); setError("");
     try {
-      const response = await fetch("/api/operations/floor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SEND_ORDER", tabId, printKitchen, takeaway }) }); const data = await response.json().catch(() => ({}));
+      const response = await fetch("/api/operations/floor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SEND_ORDER", tabId, printKitchen: printKitchen && !computerPrint, takeaway }) }); const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Não foi possível enviar o pedido."); setSnapshot(current => ({ ...data, serviceRate: data.serviceRate ?? current.serviceRate })); onToast("Pedido enviado para a cozinha");
       const order = (data.orders as Order[] | undefined)?.find(item => item.tabId === tabId && !knownOrderIds.has(item.id));
-      if (order && printKitchen) for (const station of (data.stations as Station[] | undefined) ?? []) { const items = order.items.filter(item => item.stationId === station.id); if (station.printerDriver === "browser_print" && items.length) printKitchenOrder({ establishmentName, stationName: station.name, label: orderLabel({ ...order, tableNumber }), orderId: order.id, sentAt: order.sentAt, items: items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity })) }); }
+      if (order && printKitchen) for (const station of computerPrint ? [{ id: "", name: "Cozinha", printerDriver: "browser_print" }] : (data.stations as Station[] | undefined) ?? []) { const items = computerPrint ? order.items : order.items.filter(item => item.stationId === station.id); if (station.printerDriver === "browser_print" && items.length) printKitchenOrder({ establishmentName, stationName: station.name, label: orderLabel({ ...order, tableNumber }), orderId: order.id, sentAt: order.sentAt, items: items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity })) }); }
       return true;
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível enviar o pedido."); return false; } finally { setSaving(false); }
   };
@@ -118,7 +121,7 @@ export function FloorManagement({ establishmentId, establishmentName, printerDri
           if (!selected.tab) return false;
           const { ok, fiscal, automaticReceipt } = await onFinishSale(selected.tab.items.map(item => ({ id: item.productId ?? "", quantity: item.quantity })), checkoutData, selected.number, selected.tab.id, keepTableOpen);
           if (ok) {
-            if (checkoutData.printReceipt !== false && printerDriver === "browser_print" && (!automaticReceipt || (fiscal?.printDanfe && fiscal.status === "AUTHORIZED"))) {
+            if (checkoutData.printReceipt !== false && (computerPrint || printerDriver === "browser_print") && (!automaticReceipt || (fiscal?.printDanfe && fiscal.status === "AUTHORIZED"))) {
               const subtotal = selected.tab.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
               const receiptItems = selected.tab.items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity, unitPrice: item.unitPrice }));
               const total = subtotal + (checkoutData.waiveService ? 0 : Math.round(subtotal * (snapshot.serviceRate ?? 10)) / 100) - checkoutData.discount;
@@ -162,10 +165,11 @@ function CommandView({ serviceRate, onSelectTab, onManageTab, onCancelTab, table
 }
 
 function KitchenView({ establishmentId, establishmentName, orders, stations, saving, error, canReprint, onToast, onAdvance }: { establishmentId: string; establishmentName: string; orders: Order[]; stations: Station[]; saving: boolean; error: string; canReprint: boolean; onToast: (message: string) => void; onAdvance: (order: Order) => Promise<void> }) {
+  const computerPrint = useContext(ComputerPrint);
   const storageKey = `mordome:kitchen-pin:${establishmentId}`;
   const [pinnedStationId, setPinnedStationId] = useState<string | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<string>("ALL");
-  const [reprintDestination, setReprintDestination] = useState<"AGENT" | "BROWSER">("AGENT");
+  const reprintDestination = computerPrint ? "BROWSER" : "AGENT";
   const [reprinting, setReprinting] = useState(false);
 
   useEffect(() => {
@@ -181,7 +185,7 @@ function KitchenView({ establishmentId, establishmentName, orders, stations, sav
   const filteredOrders = selectedStationId === "ALL" || stations.length === 0 ? orders : orders.map(order => ({ ...order, items: order.items.filter(item => item.stationId === selectedStationId) })).filter(order => order.items.length > 0);
 
   const reprintOrder = async (order: Order) => {
-    const tickets = stations.map(station => ({ station, items: order.items.filter(item => item.stationId === station.id && item.quantity > (item.cancelledQuantity ?? 0)) })).filter(ticket => ticket.station.printerDriver === "browser_print" && ticket.items.length > 0);
+    const tickets = (computerPrint ? [{ id: "", name: "Cozinha", printerDriver: "browser_print" }] : stations).map(station => ({ station, items: order.items.filter(item => (computerPrint || item.stationId === station.id) && item.quantity > (item.cancelledQuantity ?? 0)) })).filter(ticket => ticket.station.printerDriver === "browser_print" && ticket.items.length > 0);
     if (reprintDestination === "BROWSER" && !tickets.length) { onToast("Nenhuma impressora pelo navegador atende este pedido"); return; }
     setReprinting(true);
     try {
@@ -205,8 +209,8 @@ function KitchenView({ establishmentId, establishmentName, orders, stations, sav
         {selectedStationId !== "ALL" && <button type="button" className="secondary kitchen-pin-button" onClick={() => pin(selectedStationId)}>Fixar esta tela nesta fila</button>}
       </>}
     </div>}
-    {canReprint && filteredOrders.length > 0 && <div className="kitchen-reprint-bar"><span>Impressão da fila</span><label>Destino <select value={reprintDestination} onChange={event => setReprintDestination(event.target.value as "AGENT" | "BROWSER")}><option value="AGENT">Serviço de impressão</option><option value="BROWSER">Navegador</option></select></label><button type="button" className="secondary" disabled={reprinting} onClick={() => void reprintOrder(filteredOrders[filteredOrders.length - 1])}><Printer/> {reprinting ? "Enviando…" : "Reimprimir pedido mais recente"}</button></div>}
-    {filteredOrders.length === 0 ? <div className="big-empty"><ChefHat/><h2>Tudo em dia por aqui</h2><p>Novos pedidos enviados pelo salão, pelo PDV e pelo delivery aparecerão nesta tela.</p></div> : <div className="kds-grid">{filteredOrders.map(order => <article className={`kds-card ${statusLabels[order.status].replace(" ", "-").toLowerCase()}`} key={order.id}><div className="kds-head">{(() => { const label = kitchenOrderLabel(order); return <div><span>{label.kicker}</span><b>{label.title}</b>{label.detail && <small className="kds-head-detail">{label.detail}</small>}</div>; })()}<span><Clock3/> {new Date(order.sentAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span></div><div className="kds-items">{order.items.map((item, index) => <div className={item.cancelledQuantity ? "cancelled" : ""} key={item.id ?? `${order.id}-${index}`}><b>{Math.max(0, item.quantity - (item.cancelledQuantity ?? 0))}×</b><span>{item.productName}{item.notes && <small className="item-preparation-note">Obs.: {item.notes}</small>}{item.selectedOptionsSnapshot?.length ? <small className="kds-item-options">{item.selectedOptionsSnapshot.map(option => option.optionName).join(", ")}</small> : null}{item.cancelledQuantity ? <small>{item.cancelledQuantity} cancelado(s)</small> : null}</span></div>)}</div><div className="kds-foot"><span>{statusLabels[order.status]}</span>{nextStatus[order.status] && <button disabled={saving || Boolean(order.delivery && order.status === "READY" && !deliveryFinished(order.delivery.status) && order.delivery.status !== "OUT_FOR_DELIVERY")} onClick={() => void onAdvance(order)}>{deliveryFinished(order.delivery?.status) ? "Encerrar na cozinha" : order.delivery && order.status === "READY" ? (requiresDelivery(order.delivery) ? "Aguardando saída no delivery" : "Aguardando conclusão no caixa") : order.status === "READY" ? "Entregar" : order.status === "PREPARING" ? "Marcar pronto" : "Iniciar preparo"}</button>}</div></article>)}</div>}
+    {canReprint && filteredOrders.length > 0 && <div className="kitchen-reprint-bar"><span>Impressão da fila</span><button type="button" className="secondary" disabled={reprinting} onClick={() => void reprintOrder(filteredOrders[filteredOrders.length - 1])}><Printer/> {reprinting ? "Enviando…" : "Reimprimir pedido mais recente"}</button></div>}
+    {filteredOrders.length === 0 ? <div className="big-empty"><ChefHat/><h2>Tudo em dia por aqui</h2><p>Novos pedidos enviados pelo salão, pelo PDV e pelo delivery aparecerão nesta tela.</p></div> : <div className="kds-grid">{filteredOrders.map(order => <article className={`kds-card ${statusLabels[order.status].replace(" ", "-").toLowerCase()}`} key={order.id}><div className="kds-head">{(() => { const label = kitchenOrderLabel(order); return <div><span>{label.kicker}</span><b>{label.title}</b>{label.detail && <small className="kds-head-detail">{label.detail}</small>}</div>; })()}<span><Clock3/> {new Date(order.sentAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span></div><div className="kds-items">{order.items.map((item, index) => <div className={item.cancelledQuantity ? "cancelled" : ""} key={item.id ?? `${order.id}-${index}`}><b>{Math.max(0, item.quantity - (item.cancelledQuantity ?? 0))}×</b><span>{item.productName}{item.notes && <small className="item-preparation-note">Obs.: {item.notes}</small>}{item.selectedOptionsSnapshot?.length ? <small className="kds-item-options">{item.selectedOptionsSnapshot.map(option => option.optionName).join(", ")}</small> : null}{item.cancelledQuantity ? <small>{item.cancelledQuantity} cancelado(s)</small> : null}</span></div>)}</div><div className="kds-foot"><span>{statusLabels[order.status]}</span>{nextStatus[order.status] && <button disabled={saving || Boolean(order.delivery && order.status === "READY" && !deliveryFinished(order.delivery.status) && order.delivery.status !== "OUT_FOR_DELIVERY")} onClick={() => void onAdvance(order)}>{deliveryFinished(order.delivery?.status) ? "Encerrar na cozinha" : order.delivery && order.status === "READY" ? (requiresDelivery(order.delivery) ? "Aguardando saída no delivery" : "Aguardando conclusão no caixa") : order.status === "READY" ? "Entregar" : order.status === "PREPARING" ? "Marcar pronto" : "Iniciar preparo"}</button>}</div>{canReprint && computerPrint && <button type="button" className="secondary wide" disabled={reprinting} onClick={() => void reprintOrder(order)}><Printer/> Reimprimir este pedido</button>}</article>)}</div>}
   </div>;
 }
 
@@ -280,12 +284,13 @@ function LinkedCommand({ error, onSelectTab, table, tab, products, serviceRate, 
 }
 
 function ConferencePrint({ tabId, disabled, waiveService = false, discount = 0 }: { tabId?: string; disabled?: boolean; waiveService?: boolean; discount?: number }) {
+  const computerPrint = useContext(ComputerPrint);
   const [printing, setPrinting] = useState(false);
   const [message, setMessage] = useState("");
   return <><button type="button" className="secondary wide" disabled={disabled || printing || !tabId} onClick={async () => {
     setPrinting(true); setMessage("");
     try {
-      const response = await fetch("/api/operations/floor/conference", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tabId, waiveService, discount }) });
+      const response = await fetch("/api/operations/floor/conference", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tabId, waiveService, discount, computerPrint }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Não foi possível imprimir a conferência.");
       if (typeof data.queued !== "boolean" || !data.receipt) throw new Error("Resposta inválida ao preparar a conferência. Atualize a página e tente novamente.");

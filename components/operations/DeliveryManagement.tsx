@@ -2,6 +2,8 @@
 import { isMarketplaceOrder, marketplaceLabel } from "@/lib/ifood-import";
 
 import { useLiveRefresh } from "./useLiveRefresh";
+import { useContext } from "react";
+import { ComputerPrint } from "./PrinterChoice";
 import { DeliveryPrintButton, requestDeliveryPrint } from "./DeliveryPrintButton";
 import { DeliveryAddition } from "./DeliveryAddition";
 import { fulfillmentLabel, requiresDelivery, payableOrderStage, type OrderFulfillment } from "@/lib/order-fulfillment";
@@ -33,6 +35,7 @@ const boardColumns: DeliveryStatus[] = ["RECEIVED", "PREPARING", "OUT_FOR_DELIVE
 const marketplaceDateTime = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: { establishmentId: string; establishmentName: string; onFinishSale: (items: { id: string; quantity: number }[], checkout: SaleCheckout, deliveryOrderId: string) => Promise<{ ok: boolean; fiscal: FiscalPrintInfo }>; onToast: (message: string) => void }) {
+  const computerPrint = useContext(ComputerPrint);
   const requestVersion = useRef(0);
   const [syncError, setSyncError] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
@@ -234,7 +237,7 @@ export function DeliveryManagement({ establishmentId, onFinishSale, onToast }: {
       <button type="button" className="primary wide" disabled={!correctedPoint || saving} onClick={async () => { if (correctedPoint && await act({ action: "SET_LOCATION", orderId: locationOrder.id, destinationLat: correctedPoint.lat, destinationLng: correctedPoint.lng }, "Ponto de entrega corrigido")) setLocationOrder(null); }}>{saving ? "Salvando…" : "Salvar ponto de entrega"}</button>
     </div></div>}
     {creating && <NewOrderModal products={products} deliveryAreas={deliveryAreas} saving={saving} onClose={() => setCreating(false)} onCreate={async payload => { const ok = await act({ action: "CREATE", ...payload }, "Pedido de delivery criado"); if (ok) setCreating(false); return ok; }} />}
-    {currentCheckoutOrder && <Checkout key={currentCheckoutOrder.id} order={currentCheckoutOrder} onCancel={() => setCheckoutOrder(null)} onConfirm={async checkout => { const items = currentCheckoutOrder.items.map(item => ({ id: item.productId ?? "", quantity: item.quantity })); const { ok } = await onFinishSale(items, checkout, currentCheckoutOrder.id); if (ok) { setPaidOrder(currentCheckoutOrder); setCheckoutOrder(null); await load(); try { onToast(`Pagamento concluído. ${await requestDeliveryPrint(currentCheckoutOrder.id, "RECEIPT")}`); } catch { onToast("Pagamento concluído. Não foi possível confirmar a impressão; use Imprimir comprovante."); } } return ok; }} />}
+    {currentCheckoutOrder && <Checkout key={currentCheckoutOrder.id} order={currentCheckoutOrder} onCancel={() => setCheckoutOrder(null)} onConfirm={async checkout => { const items = currentCheckoutOrder.items.map(item => ({ id: item.productId ?? "", quantity: item.quantity })); const { ok } = await onFinishSale(items, checkout, currentCheckoutOrder.id); if (ok) { setPaidOrder(currentCheckoutOrder); setCheckoutOrder(null); await load(); try { onToast(`Pagamento concluído. ${await requestDeliveryPrint(currentCheckoutOrder.id, "RECEIPT", 0, false, computerPrint)}`); } catch { onToast("Pagamento concluído. Não foi possível confirmar a impressão; use Imprimir comprovante."); } } return ok; }} />}
     {managingAreas && <DeliveryAreaSettings onClose={() => setManagingAreas(false)} onChanged={() => void load()} />}
   </div>;
 }
