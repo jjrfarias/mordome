@@ -1,3 +1,4 @@
+import { directPrint } from "./windows-print.ts";
 export type ReceiptLine = { name: string; quantity: number; unitPrice: number; total?: number };
 
 // Modelos de impressão (ver ADR 0031): personalização puramente visual do recibo de
@@ -5,7 +6,8 @@ export type ReceiptLine = { name: string; quantity: number; unitPrice: number; t
 // recibo original (280px, sem cabeçalho/rodapé extra, sem documento) — zero regressão.
 export type ReceiptTemplate = { headerText?: string | null; footerText?: string | null; showDocument?: boolean; paperWidth?: number; establishmentDocument?: string | null };
 
-function printHtml(html: string) {
+function printHtml(html: string, destination = "") {
+  if (destination.startsWith("queue:")) return directPrint(destination, html);
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed"; iframe.style.right = "0"; iframe.style.bottom = "0"; iframe.style.width = "0"; iframe.style.height = "0"; iframe.style.border = "0";
   document.body.appendChild(iframe); const doc = iframe.contentWindow?.document;
@@ -47,13 +49,13 @@ export function buildReceiptHtml(input: { establishmentName: string; items: Rece
   </body></html>`;
 }
 
-export function printReceipt(input: { establishmentName: string; items: ReceiptLine[]; total: number; payment: string; channel: "POS" | "FLOOR" | "DELIVERY"; label?: string; notice?: string; totalLabel?: string; deliveryFee?: number; table?: number; tabName?: string; conference?: boolean; subtotal?: number; serviceAmount?: number; discount?: number }, template?: ReceiptTemplate) {
-  printHtml(buildReceiptHtml(input, template));
+export function printReceipt(input: { establishmentName: string; items: ReceiptLine[]; total: number; payment: string; channel: "POS" | "FLOOR" | "DELIVERY"; label?: string; notice?: string; totalLabel?: string; deliveryFee?: number; table?: number; tabName?: string; conference?: boolean; subtotal?: number; serviceAmount?: number; discount?: number }, template?: ReceiptTemplate, destination = "") {
+  printHtml(buildReceiptHtml(input, template), destination);
 }
 
-export function printKitchenOrder(input: { establishmentName: string; stationName: string; label: string; orderId: string; sentAt: string; items: { name: string; quantity: number }[] }) {
+export function printKitchenOrder(input: { establishmentName: string; stationName: string; label: string; orderId: string; sentAt: string; items: { name: string; quantity: number }[] }, destination = "") {
   const rows = input.items.map(item => `<tr><td class="qty">${item.quantity}x</td><td>${escapeHtml(item.name)}</td></tr>`).join("");
-  printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${escapeHtml(input.stationName)}</title><style>body{font-family:'Courier New',monospace;width:280px;margin:0 auto;padding:12px;color:#000}h1,h2,p{margin:0;text-align:center}h1{font-size:13px}h2{font-size:22px;margin:7px 0}.station{font-size:13px;font-weight:bold;text-transform:uppercase}.divider{border-top:1px dashed #000;margin:9px 0}table{width:100%;border-collapse:collapse;font-size:15px;font-weight:bold}td{padding:5px 0;vertical-align:top}.qty{width:38px}.meta{font-size:9px;margin-top:9px}</style></head><body><h1>${escapeHtml(input.establishmentName)}</h1><h2>${escapeHtml(input.label.toUpperCase())}</h2><p class="station">${escapeHtml(input.stationName)}</p><div class="divider"></div><table>${rows}</table><div class="divider"></div><p class="meta">Pedido ${escapeHtml(input.orderId.slice(-8))} · ${new Date(input.sentAt).toLocaleString("pt-BR")}</p></body></html>`);
+  printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${escapeHtml(input.stationName)}</title><style>body{font-family:'Courier New',monospace;width:280px;margin:0 auto;padding:12px;color:#000}h1,h2,p{margin:0;text-align:center}h1{font-size:13px}h2{font-size:22px;margin:7px 0}.station{font-size:13px;font-weight:bold;text-transform:uppercase}.divider{border-top:1px dashed #000;margin:9px 0}table{width:100%;border-collapse:collapse;font-size:15px;font-weight:bold}td{padding:5px 0;vertical-align:top}.qty{width:38px}.meta{font-size:9px;margin-top:9px}</style></head><body><h1>${escapeHtml(input.establishmentName)}</h1><h2>${escapeHtml(input.label.toUpperCase())}</h2><p class="station">${escapeHtml(input.stationName)}</p><div class="divider"></div><table>${rows}</table><div class="divider"></div><p class="meta">Pedido ${escapeHtml(input.orderId.slice(-8))} · ${new Date(input.sentAt).toLocaleString("pt-BR")}</p></body></html>`, destination);
 }
 
 // DANFE-NFC-e simplificado (ADR 0049, adendo) — impresso no lugar do recibo comum quando a
@@ -98,8 +100,8 @@ export function buildDanfeHtml(input: DanfeInput) {
   </body></html>`;
 }
 
-export function printDanfe(input: DanfeInput) {
-  printHtml(buildDanfeHtml(input));
+export function printDanfe(input: DanfeInput, destination = "") {
+  printHtml(buildDanfeHtml(input), destination);
 }
 
 function escapeHtml(value: string) {

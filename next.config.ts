@@ -9,7 +9,7 @@ const contentSecurityPolicy = [
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://cdnjs.cloudflare.com https://cdninstagram.com https://*.cdninstagram.com https://fbcdn.net https://*.fbcdn.net https://instagram.com https://*.instagram.com",
   "media-src 'self' blob: https://cdninstagram.com https://*.cdninstagram.com https://fbcdn.net https://*.fbcdn.net https://instagram.com https://*.instagram.com",
-  isDev ? "connect-src 'self' ws: https://router.project-osrm.org https://viacep.com.br" : "connect-src 'self' https://router.project-osrm.org https://viacep.com.br",
+  isDev ? "connect-src 'self' http://127.0.0.1:19327 ws: https://router.project-osrm.org https://viacep.com.br" : "connect-src 'self' http://127.0.0.1:19327 https://router.project-osrm.org https://viacep.com.br",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
