@@ -6,7 +6,7 @@ import { selectedOptionNames } from "@/lib/kitchen-print";
 import { saleReceiptEscpos } from "@/lib/sale-receipt";
 import { GET as getFloor } from "../route";
 
-const schema = z.object({ tabId: z.string().min(1), waiveService: z.boolean().default(false), discount: z.number().finite().min(0).default(0) });
+const schema = z.object({ computerPrint: z.boolean().default(false), tabId: z.string().min(1), waiveService: z.boolean().default(false), discount: z.number().finite().min(0).default(0) });
 type FloorTable = { number: number; tabs: { id: string; name?: string; items: { productName: string; quantity: number; unitPrice: number; selectedOptionsSnapshot?: unknown; notes?: string | null }[] }[] };
 
 export async function POST(request: Request) {
@@ -38,7 +38,7 @@ async function printConference(request: Request) {
   if (discount > subtotal + serviceAmount) return Response.json({ error: "Desconto maior que o total." }, { status: 400 });
   const unit = isLocalAuthEnabled() ? null : await db.establishment.findUnique({ where: { id: session.establishment.id }, select: { document: true } });
   const receipt = { establishmentName: session.establishment.name, items, subtotal, serviceAmount, discount, total: Math.round((subtotal + serviceAmount - discount) * 100) / 100, payment: "", channel: "FLOOR" as const, table: table.number, tabName: tab.name, conference: true };
-  const agent = isLocalAuthEnabled() ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true, receiptsActivatedAt: { not: null } }, orderBy: { activatedAt: "desc" } });
+  const agent = parsed.data.computerPrint || isLocalAuthEnabled() ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true, receiptsActivatedAt: { not: null } }, orderBy: { activatedAt: "desc" } });
   if (agent) {
     const payload = saleReceiptEscpos({ establishment: receipt.establishmentName, document: unit?.document, saleId: tab.id, completedAt: new Date(), label: `Mesa ${table.number}${tab.name ? ` - ${tab.name}` : ""}`, items, subtotal, discount, serviceAmount, serviceWaived: parsed.data.waiveService, deliveryFee: 0, total: receipt.total, payments: [], conference: true });
     await db.kitchenPrintJob.create({ data: { agentId: agent.id, conferenceTabId: tab.id, payload } });

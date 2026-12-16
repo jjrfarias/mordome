@@ -7,7 +7,7 @@ import { deliveryReceipt } from "@/lib/delivery-receipt";
 import { saleReceiptEscpos } from "@/lib/sale-receipt";
 import { requestAuditMetadata } from "@/lib/audit";
 
-const schema = z.object({ orderId: z.string().min(1), mode: z.enum(["CONFERENCE", "RECEIPT"]), discount: z.number().finite().min(0).default(0), reprint: z.boolean().default(false) });
+const schema = z.object({ computerPrint: z.boolean().default(false), orderId: z.string().min(1), mode: z.enum(["CONFERENCE", "RECEIPT"]), discount: z.number().finite().min(0).default(0), reprint: z.boolean().default(false) });
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return Response.json({ error: "Origem inválida." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     try { receipt = deliveryReceipt(order, unit, data.mode, data.discount); }
     catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Pedido indisponível para impressão." }, { status: 409 }); }
     const payload = saleReceiptEscpos(receipt);
-    const agent = local ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true, receiptsActivatedAt: { not: null } }, orderBy: { activatedAt: "desc" } });
+    const agent = data.computerPrint || local ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true, receiptsActivatedAt: { not: null } }, orderBy: { activatedAt: "desc" } });
     let message = "Documento preparado para impressão.";
     if (agent) {
       if (data.mode === "CONFERENCE") {

@@ -22,6 +22,7 @@ import { SalesHistory } from "@/components/admin/SalesHistory";
 import { FloorManagement } from "@/components/operations/FloorManagement";
 import { PaymentComposer, serializeCheckout, type SaleCheckout } from "@/components/operations/PaymentComposer";
 import { ReasonSelect } from "@/components/operations/ReasonSelect";
+import { ComputerPrint, PrinterChoice, useComputerPrint } from "@/components/operations/PrinterChoice";
 import { printDanfe, printKitchenOrder, printReceipt } from "@/lib/integrations/print-client";
 import type { FiscalPrintInfo } from "@/lib/fiscal/print-info";
 
@@ -35,6 +36,7 @@ export default function Home() {
   const [switchingUnit, setSwitchingUnit] = useState(false);
   const [unitMenuOpen, setUnitMenuOpen] = useState(false);
   const [view, setView] = useState<View>("salão");
+  const printer = useComputerPrint(session?.establishment.id, view);
   const [toast, setToast] = useState("");
   const [cashOpen, setCashOpen] = useState(false);
 
@@ -72,7 +74,7 @@ export default function Home() {
   };
   const completeSale = async (items: { id: string; quantity: number; selectedOptions?: { groupId: string; optionIds: string[] }[] }[], checkout: SaleCheckout, channel: "POS" | "FLOOR" | "DELIVERY", table?: number, tabId?: string, deliveryOrderId?: string, takeaway = false, keepTableOpen = false): Promise<{ ok: boolean; fiscal: FiscalPrintInfo; automaticReceipt?: boolean }> => {
     try {
-      const response = await fetch("/api/operations/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "COMPLETE", channel, items: items.map(item => ({ productId: item.id, quantity: item.quantity, selectedOptions: item.selectedOptions })), ...checkout, table, tabId, deliveryOrderId, takeaway, keepTableOpen, idempotencyKey: crypto.randomUUID() }) });
+      const response = await fetch("/api/operations/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "COMPLETE", channel, items: items.map(item => ({ productId: item.id, quantity: item.quantity, selectedOptions: item.selectedOptions })), ...checkout, computerPrint: printer.enabled, table, tabId, deliveryOrderId, takeaway, keepTableOpen, idempotencyKey: crypto.randomUUID() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { notify(data.error ?? "Não foi possível concluir a venda"); return { ok: false, fiscal: null }; }
       // PDV envia para a cozinha (ADR 0044): a rota já monta os tíquetes agrupados por fila —
@@ -121,11 +123,13 @@ export default function Home() {
     </aside>
     <main>
       <header><div><span className="header-date">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "short" })}</span><h1>{view === "pdv" ? "PDV rápido" : view === "salão" ? "Gestão do salão" : view === "cozinha" ? "Cozinha" : view === "delivery" ? "Delivery" : view === "entregas" ? "Minhas entregas" : view === "caixa" ? "Caixa" : view === "vendas" ? "Vendas" : view === "historico" ? "Histórico" : view === "relatorios" ? "Relatórios" : view === "dashboards" ? "Dashboards" : view === "finance" ? "Financeiro" : view === "config" ? "Configurações" : "Resumo do dia"}</h1></div><div className="header-actions"><Link href="/minha-conta" className="account-access" aria-label="Minha conta e segurança" title="Minha conta e segurança"><ShieldCheck size={18} /><span>Minha conta</span></Link><span className="sync-state"><i /> Sincronizado agora</span><button className="icon-button" aria-label="Notificações"><Bell /></button><button className={`open-pill ${cashOpen ? "" : "closed"}`} onClick={() => setView("caixa")}><span /> {cashOpen ? "Caixa aberto" : "Caixa fechado"}</button></div></header>
+      <ComputerPrint.Provider value={printer.enabled}>
+      {["pdv", "salão", "cozinha", "delivery", "resumo"].includes(view) && <PrinterChoice {...printer} />}
       {view === "pdv" && <Pos establishmentId={session.establishment.id} onFinish={async (items, checkout, takeaway) => {
         const saleItems = items.map(item => ({ id: item.id, quantity: item.quantity, selectedOptions: item.optionSelections }));
         const { ok, fiscal, automaticReceipt } = await completeSale(saleItems, checkout, "POS", undefined, undefined, undefined, takeaway);
         if (!ok) return false;
-        if (session.printerDriver === "browser_print" && (!automaticReceipt || (fiscal?.printDanfe && fiscal.status === "AUTHORIZED"))) {
+        if ((printer.enabled || session.printerDriver === "browser_print") && (!automaticReceipt || (fiscal?.printDanfe && fiscal.status === "AUTHORIZED"))) {
           const receiptItems = items.map(item => ({ name: item.selectedOptions?.length ? `${item.name} — ${item.selectedOptions.map(option => option.optionName).join(", ")}` : item.name, quantity: item.quantity, unitPrice: item.price }));
           const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0) - checkout.discount;
           const payment = checkout.payments.map(p => p.method).join(" + ");
@@ -146,13 +150,14 @@ export default function Home() {
       {view === "delivery" && <DeliveryManagement establishmentId={session.establishment.id} establishmentName={session.establishment.name} onToast={notify} onFinishSale={(items, checkout, deliveryOrderId) => completeSale(items, checkout, "DELIVERY", undefined, undefined, deliveryOrderId)} />}
       {view === "entregas" && <CourierApp />}
       {view === "caixa" && <CashManagement establishmentId={session.establishment.id} establishmentName={session.establishment.name} canOpen={session.canOpenCash} canMove={session.canMoveCash} canClose={session.canCloseCash} onCashChanged={setCashOpen} />}
-      {view === "resumo" && session.canViewFinanceSummary && <Summary establishmentId={session.establishment.id} establishmentName={session.establishment.name} printerDriver={session.printerDriver} printTemplate={session.printTemplate} canReprint={session.canReprint} canCancelSales={session.canCancelSales} canRefundSales={session.canRefundSales} onToast={notify} />}
+      {view === "resumo" && session.canViewFinanceSummary && <Summary establishmentId={session.establishment.id} establishmentName={session.establishment.name} printerDriver={printer.enabled ? "browser_print" : session.printerDriver} printTemplate={session.printTemplate} canReprint={session.canReprint} canCancelSales={session.canCancelSales} canRefundSales={session.canRefundSales} onToast={notify} />}
       {view === "vendas" && (session.canCancelSales || session.canRefundSales) && <SalesHistory canCancelSales={session.canCancelSales} canRefundSales={session.canRefundSales} />}
       {view === "historico" && session.canViewAudit && <AuditHistory establishments={session.establishments} />}
       {view === "relatorios" && <ReportsWorkspace permissionKeys={session.permissionKeys} />}
       {view === "dashboards" && <DashboardsWorkspace permissionKeys={session.permissionKeys} />}
       {view === "finance" && <FinanceManagement activeEstablishmentId={session.establishment.id} canManageFinance={session.canManageFinance} canManageFinanceEntries={session.canManageFinanceEntries} canViewFinanceCashflow={session.canViewFinanceCashflow} canManageSettlements={session.canManageSettlements} />}
       {view === "config" && (session.canManageEstablishments || session.canManageCatalog || session.canManageStock || session.canManageRecipes || session.canManageFloor || session.canViewUsers || session.canManageRoles || session.canManageIntegrations || session.canManageCustomers || session.canManageFiscal) && <SettingsWorkspace activeEstablishmentId={session.establishment.id} activeEstablishmentName={session.establishment.name} canManageEstablishments={session.canManageEstablishments} canManageCatalog={session.canManageCatalog} canManageStock={session.canManageStock} canManageRecipes={session.canManageRecipes} canViewUsers={session.canViewUsers} canCreateUsers={session.canCreateUsers} canDisableUsers={session.canDisableUsers} canResetUserPassword={session.canResetUserPassword} canManageRoles={session.canManageRoles} canManageIntegrations={session.canManageIntegrations} canManageFloor={session.canManageFloor} canManageCustomers={session.canManageCustomers} canManageFiscal={session.canManageFiscal} onChanged={refreshSession} />}
+      </ComputerPrint.Provider>
     </main>
     <MobileNav canAccessCash={session.canOpenCash || session.canMoveCash || session.canCloseCash || session.canViewCashHistory} canViewFinance={session.canViewFinanceCashflow || session.canManageFinanceEntries || session.canManageFinance || session.canManageSettlements} view={view} setView={setView} canSellPos={session.canSellPos} canOperateFloor={session.canOperateFloor} canOperateDelivery={session.canOperateDelivery} canDeliverOrders={session.canDeliverOrders} canViewFinanceSummary={session.canViewFinanceSummary} canManageEstablishments={session.canManageEstablishments || session.canManageCatalog || session.canManageStock || session.canManageRecipes || session.canManageFloor || session.canViewUsers || session.canManageRoles || session.canManageIntegrations || session.canManageCustomers || session.canManageFiscal} />
     {toast && <div className="toast"><Sparkles />{toast}</div>}
