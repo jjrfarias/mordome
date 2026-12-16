@@ -22,6 +22,7 @@ import { SalesHistory } from "@/components/admin/SalesHistory";
 import { FloorManagement } from "@/components/operations/FloorManagement";
 import { PaymentComposer, serializeCheckout, type SaleCheckout } from "@/components/operations/PaymentComposer";
 import { ReasonSelect } from "@/components/operations/ReasonSelect";
+import { useContext } from "react";
 import { ComputerPrint, PrinterChoice, useComputerPrint } from "@/components/operations/PrinterChoice";
 import { printDanfe, printKitchenOrder, printReceipt } from "@/lib/integrations/print-client";
 import type { FiscalPrintInfo } from "@/lib/fiscal/print-info";
@@ -80,7 +81,7 @@ export default function Home() {
       // PDV envia para a cozinha (ADR 0044): a rota já monta os tíquetes agrupados por fila —
       // aqui só dispara a impressão de cada um, mesmo critério do Salão ao enviar um pedido.
       const kitchenTicket = data.kitchenTicket as { orderId: string; sentAt: string; takeaway?: boolean; tickets: { stationName: string; printerDriver: string; items: { name: string; quantity: number }[] }[] } | null | undefined;
-      if (kitchenTicket) for (const ticket of kitchenTicket.tickets) if (ticket.printerDriver === "browser_print") printKitchenOrder({ establishmentName: session.establishment.name, stationName: ticket.stationName, label: kitchenTicket.takeaway ? "Balcão · PRA LEVAR" : "Balcão", orderId: kitchenTicket.orderId, sentAt: kitchenTicket.sentAt, items: ticket.items });
+      if (kitchenTicket) for (const ticket of kitchenTicket.tickets) if (ticket.printerDriver === "browser_print") printKitchenOrder({ establishmentName: session.establishment.name, stationName: ticket.stationName, label: kitchenTicket.takeaway ? "Balcão · PRA LEVAR" : "Balcão", orderId: kitchenTicket.orderId, sentAt: kitchenTicket.sentAt, items: ticket.items }, printer.destination);
       return { ok: true, fiscal: (data.fiscal as FiscalPrintInfo) ?? null, automaticReceipt: data.automaticReceipt === true };
     } catch { notify("Não foi possível conectar ao servidor"); return { ok: false, fiscal: null }; }
   };
@@ -123,7 +124,7 @@ export default function Home() {
     </aside>
     <main>
       <header><div><span className="header-date">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "short" })}</span><h1>{view === "pdv" ? "PDV rápido" : view === "salão" ? "Gestão do salão" : view === "cozinha" ? "Cozinha" : view === "delivery" ? "Delivery" : view === "entregas" ? "Minhas entregas" : view === "caixa" ? "Caixa" : view === "vendas" ? "Vendas" : view === "historico" ? "Histórico" : view === "relatorios" ? "Relatórios" : view === "dashboards" ? "Dashboards" : view === "finance" ? "Financeiro" : view === "config" ? "Configurações" : "Resumo do dia"}</h1></div><div className="header-actions"><Link href="/minha-conta" className="account-access" aria-label="Minha conta e segurança" title="Minha conta e segurança"><ShieldCheck size={18} /><span>Minha conta</span></Link><span className="sync-state"><i /> Sincronizado agora</span><button className="icon-button" aria-label="Notificações"><Bell /></button><button className={`open-pill ${cashOpen ? "" : "closed"}`} onClick={() => setView("caixa")}><span /> {cashOpen ? "Caixa aberto" : "Caixa fechado"}</button></div></header>
-      <ComputerPrint.Provider value={printer.enabled}>
+      <ComputerPrint.Provider value={printer.destination}>
       {["pdv", "salão", "cozinha", "delivery", "resumo"].includes(view) && <PrinterChoice {...printer} />}
       {view === "pdv" && <Pos establishmentId={session.establishment.id} onFinish={async (items, checkout, takeaway) => {
         const saleItems = items.map(item => ({ id: item.id, quantity: item.quantity, selectedOptions: item.optionSelections }));
@@ -137,9 +138,9 @@ export default function Home() {
           // essa opção E a nota saiu autorizada; qualquer outro caso (módulo desligado, erro,
           // rejeição) imprime o recibo de sempre, sem exceção.
           if (fiscal?.printDanfe && fiscal.status === "AUTHORIZED" && fiscal.accessKey && fiscal.number && fiscal.series) {
-            printDanfe({ establishmentName: session.establishment.name, items: receiptItems, total, payment, accessKey: fiscal.accessKey, number: fiscal.number, series: fiscal.series, qrCodeUrl: fiscal.qrCodeUrl, environment: fiscal.environment as "HOMOLOGACAO" | "PRODUCAO" });
+            printDanfe({ establishmentName: session.establishment.name, items: receiptItems, total, payment, accessKey: fiscal.accessKey, number: fiscal.number, series: fiscal.series, qrCodeUrl: fiscal.qrCodeUrl, environment: fiscal.environment as "HOMOLOGACAO" | "PRODUCAO" }, printer.destination);
           } else {
-            printReceipt({ establishmentName: session.establishment.name, items: receiptItems, total, payment, channel: "POS" }, session.printTemplate);
+            printReceipt({ establishmentName: session.establishment.name, items: receiptItems, total, payment, channel: "POS" }, session.printTemplate, printer.destination);
           }
         }
         notify("Venda realizada e estoque atualizado");
@@ -233,6 +234,7 @@ type SummarySale = { id: string; channel: string; table: number | null; tabName?
 type SummaryData = { revenueToday: number; salesCountToday: number; averageTicket: number; ongoingOrders: number; pendingFloorPayments: PendingFloorPayment[]; recentSales: SummarySale[]; ranking: { productName: string; quantity: number }[] };
 
 function Summary({ establishmentId, establishmentName, printerDriver, printTemplate, canReprint, canCancelSales, canRefundSales, onToast }: { establishmentId: string; establishmentName: string; printerDriver: string; printTemplate: { headerText: string | null; footerText: string | null; showDocument: boolean; paperWidth: number; establishmentDocument: string | null }; canReprint: boolean; canCancelSales: boolean; canRefundSales: boolean; onToast: (message: string) => void }) {
+  const computerPrint = useContext(ComputerPrint);
   const [data, setData] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -251,7 +253,7 @@ function Summary({ establishmentId, establishmentName, printerDriver, printTempl
       const response = await fetch("/api/operations/prints", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entityType: "Sale", entityId: sale.id, reason: "Reimpressão do comprovante de venda" }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Não foi possível registrar a reimpressão.");
-      printReceipt({ establishmentName, items: sale.items.map(item => ({ name: item.productName, quantity: item.quantity, unitPrice: item.unitPrice })), total: sale.total, payment: sale.payment, channel: sale.channel === "POS" ? "POS" : "FLOOR", table: sale.table ?? undefined, tabName: sale.tabName }, printTemplate);
+      printReceipt({ establishmentName, items: sale.items.map(item => ({ name: item.productName, quantity: item.quantity, unitPrice: item.unitPrice })), total: sale.total, payment: sale.payment, channel: sale.channel === "POS" ? "POS" : "FLOOR", table: sale.table ?? undefined, tabName: sale.tabName }, printTemplate, computerPrint);
       onToast("Reimpressão registrada no histórico");
     } catch (cause) { onToast(cause instanceof Error ? cause.message : "Não foi possível reimprimir."); }
   };

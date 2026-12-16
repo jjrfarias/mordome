@@ -100,7 +100,7 @@ export function FloorManagement({ establishmentId, establishmentName, printerDri
       const response = await fetch("/api/operations/floor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SEND_ORDER", tabId, printKitchen: printKitchen && !computerPrint, takeaway }) }); const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Não foi possível enviar o pedido."); setSnapshot(current => ({ ...data, serviceRate: data.serviceRate ?? current.serviceRate })); onToast("Pedido enviado para a cozinha");
       const order = (data.orders as Order[] | undefined)?.find(item => item.tabId === tabId && !knownOrderIds.has(item.id));
-      if (order && printKitchen) for (const station of computerPrint ? [{ id: "", name: "Cozinha", printerDriver: "browser_print" }] : (data.stations as Station[] | undefined) ?? []) { const items = computerPrint ? order.items : order.items.filter(item => item.stationId === station.id); if (station.printerDriver === "browser_print" && items.length) printKitchenOrder({ establishmentName, stationName: station.name, label: orderLabel({ ...order, tableNumber }), orderId: order.id, sentAt: order.sentAt, items: items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity })) }); }
+      if (order && printKitchen) for (const station of computerPrint ? [{ id: "", name: "Cozinha", printerDriver: "browser_print" }] : (data.stations as Station[] | undefined) ?? []) { const items = computerPrint ? order.items : order.items.filter(item => item.stationId === station.id); if (station.printerDriver === "browser_print" && items.length) printKitchenOrder({ establishmentName, stationName: station.name, label: orderLabel({ ...order, tableNumber }), orderId: order.id, sentAt: order.sentAt, items: items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity })) }, computerPrint); }
       return true;
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível enviar o pedido."); return false; } finally { setSaving(false); }
   };
@@ -128,9 +128,9 @@ export function FloorManagement({ establishmentId, establishmentName, printerDri
               const payment = checkoutData.payments.map(item => item.method).join(" + ");
               // DANFE-NFC-e no lugar do recibo comum (ADR 0049, adendo) — mesmo critério do PDV.
               if (fiscal?.printDanfe && fiscal.status === "AUTHORIZED" && fiscal.accessKey && fiscal.number && fiscal.series) {
-                printDanfe({ establishmentName, items: receiptItems, total, payment, accessKey: fiscal.accessKey, number: fiscal.number, series: fiscal.series, qrCodeUrl: fiscal.qrCodeUrl, environment: fiscal.environment as "HOMOLOGACAO" | "PRODUCAO" });
+                printDanfe({ establishmentName, items: receiptItems, total, payment, accessKey: fiscal.accessKey, number: fiscal.number, series: fiscal.series, qrCodeUrl: fiscal.qrCodeUrl, environment: fiscal.environment as "HOMOLOGACAO" | "PRODUCAO" }, computerPrint);
               } else {
-                printReceipt({ establishmentName, items: receiptItems, total, payment, channel: "FLOOR", table: selected.number, tabName: selected.tab.name }, printTemplate);
+                printReceipt({ establishmentName, items: receiptItems, total, payment, channel: "FLOOR", table: selected.number, tabName: selected.tab.name }, printTemplate, computerPrint);
               }
             }
             await load(); setSelectedTabId(null); setCheckout(false);
@@ -192,7 +192,7 @@ function KitchenView({ establishmentId, establishmentName, orders, stations, sav
       const response = await fetch("/api/operations/prints", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entityType: "Order", entityId: order.id, destination: reprintDestination, reason: "Reimpressão da comanda de produção" }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Não foi possível registrar a reimpressão.");
-      if (reprintDestination === "BROWSER") for (const ticket of tickets) printKitchenOrder({ establishmentName, stationName: ticket.station.name, label: orderLabel(order), orderId: order.id, sentAt: order.sentAt, items: ticket.items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity - (item.cancelledQuantity ?? 0) })) });
+      if (reprintDestination === "BROWSER") for (const ticket of tickets) printKitchenOrder({ establishmentName, stationName: ticket.station.name, label: orderLabel(order), orderId: order.id, sentAt: order.sentAt, items: ticket.items.map(item => ({ name: [item.productName, ...(item.selectedOptionsSnapshot ?? []).map(option => option.optionName), ...(item.notes ? [`OBS: ${item.notes}`] : [])].join(" — "), quantity: item.quantity - (item.cancelledQuantity ?? 0) })) }, computerPrint);
       onToast(result.message ?? "Reimpressão enviada ao navegador e registrada no histórico");
     } catch (cause) { onToast(cause instanceof Error ? cause.message : "Não foi possível reimprimir."); } finally { setReprinting(false); }
   };
@@ -290,11 +290,11 @@ function ConferencePrint({ tabId, disabled, waiveService = false, discount = 0 }
   return <><button type="button" className="secondary wide" disabled={disabled || printing || !tabId} onClick={async () => {
     setPrinting(true); setMessage("");
     try {
-      const response = await fetch("/api/operations/floor/conference", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tabId, waiveService, discount, computerPrint }) });
+      const response = await fetch("/api/operations/floor/conference", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tabId, waiveService, discount, computerPrint: !!computerPrint }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Não foi possível imprimir a conferência.");
       if (typeof data.queued !== "boolean" || !data.receipt) throw new Error("Resposta inválida ao preparar a conferência. Atualize a página e tente novamente.");
-      if (!data.queued) printReceipt(data.receipt, data.template);
+      if (!data.queued) printReceipt(data.receipt, data.template, computerPrint);
       setMessage(data.queued ? "Conferência enviada à fila da impressora. A comanda continua aberta." : "Conferência preparada para impressão. A comanda continua aberta.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Falha na impressão."); }
     finally { setPrinting(false); }

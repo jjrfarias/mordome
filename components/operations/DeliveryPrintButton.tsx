@@ -5,12 +5,12 @@ import { useState } from "react";
 import { Printer } from "lucide-react";
 import { printReceipt } from "@/lib/integrations/print-client";
 
-export async function requestDeliveryPrint(orderId: string, mode: "CONFERENCE" | "RECEIPT", discount = 0, reprint = false, computerPrint = false) {
-  const response = await fetch("/api/operations/delivery/print", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, mode, discount, reprint, computerPrint }) });
+export async function requestDeliveryPrint(orderId: string, mode: "CONFERENCE" | "RECEIPT", discount = 0, reprint = false, computerPrint = "") {
+  const response = await fetch("/api/operations/delivery/print", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, mode, discount, reprint, computerPrint: !!computerPrint }) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Error(data.error ?? "Não foi possível imprimir. Tente novamente.");
   if (typeof data.queued !== "boolean" || !data.receipt) throw Error("Resposta inválida da impressão. Atualize a página.");
-  if (!data.queued) printReceipt(data.receipt, data.template);
+  if (!data.queued) printReceipt(data.receipt, data.template, computerPrint);
   return data.message as string;
 }
 export function DeliveryPrintButton({ orderId, mode, discount = 0, disabled, reprint = false }: { orderId: string; mode: "CONFERENCE" | "RECEIPT"; discount?: number; disabled?: boolean; reprint?: boolean }) {
