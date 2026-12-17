@@ -89,12 +89,11 @@ export function IntegrationsManagement({ activeEstablishmentId, onChanged }: { a
         </button>
       </section>;
     })}
-    <KitchenPrinterSetup activeEstablishmentId={activeEstablishmentId} />
     <PrintTemplateManagement activeEstablishmentId={activeEstablishmentId} />
   </section>;
 }
 
-function KitchenPrinterSetup({ activeEstablishmentId }: { activeEstablishmentId: string }) {
+export function KitchenPrinterSetup({ activeEstablishmentId }: { activeEstablishmentId: string }) {
   const [agent, setAgent] = useState<{ name: string; lastSeenAt: string | null; receiptsActivatedAt: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

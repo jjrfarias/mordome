@@ -29,6 +29,7 @@ export async function PUT(request: Request) {
   if (!parsed.success) return Response.json({ error: "Configuração inválida." }, { status: 400 });
   const agent = await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true } });
   if (!agent) return Response.json({ error: "Instale a impressora automática primeiro." }, { status: 404 });
+  if (agent.printConfig) return Response.json({ error: "Use Configurações → Impressoras." }, { status: 409 });
   if (Boolean(agent.receiptsActivatedAt) === parsed.data.automaticReceipts) return Response.json({ automaticReceipts: parsed.data.automaticReceipts });
   await db.$transaction([
     db.kitchenPrintAgent.update({ where: { id: agent.id }, data: { receiptsActivatedAt: parsed.data.automaticReceipts ? new Date() : null } }),
@@ -61,7 +62,7 @@ export async function PATCH(request: Request) {
   const agent = await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Establishment" WHERE "id" = ${session.establishment.id} FOR UPDATE`;
     const current = await tx.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true } });
-    if (!current) return null;
+    if (!current || current.printConfig) return null;
     await tx.kitchenPrintAgent.update({ where: { id: current.id }, data: { tokenHash: printTokenHash(token), lastSeenAt: null } });
     await tx.auditEvent.create({ data: { organizationId: session.organization.id, establishmentId: session.establishment.id, actorId: session.user.id, action: "UPDATE", entityType: "KitchenPrintAgent", entityId: current.id, reason: "Credencial da impressora renovada pelo painel" } });
     return current;
@@ -75,6 +76,7 @@ export async function DELETE(request: Request) {
   if (!session) return Response.json({ error: "Acesso negado." }, { status: 403 });
   const agent = await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true } });
   if (!agent) return Response.json({ error: "Nenhuma impressora ativa." }, { status: 404 });
+  if (agent.printConfig) return Response.json({ error: "Use Configurações → Impressoras." }, { status: 409 });
   await db.$transaction([db.kitchenPrintAgent.update({ where: { id: agent.id }, data: { active: false } }), db.auditEvent.create({ data: { organizationId: session.organization.id, establishmentId: session.establishment.id, actorId: session.user.id, action: "UPDATE", entityType: "KitchenPrintAgent", entityId: agent.id, reason: "Agente de impressão desativado pelo painel" } })]);
   return Response.json({ ok: true });
 }
