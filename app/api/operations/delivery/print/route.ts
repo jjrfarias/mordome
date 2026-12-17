@@ -1,3 +1,4 @@
+import { parseConfig } from "@/lib/mordome-print";
 import { z } from "zod";
 import { getCurrentSession, isSameOrigin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -26,7 +27,11 @@ export async function POST(request: Request) {
     try { receipt = deliveryReceipt(order, unit, data.mode, data.discount); }
     catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Pedido indisponível para impressão." }, { status: 409 }); }
     const payload = saleReceiptEscpos(receipt);
-    const agent = data.computerPrint || local ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true, receiptsActivatedAt: { not: null } }, orderBy: { activatedAt: "desc" } });
+    const active = local ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true }, orderBy: { activatedAt: "desc" } });
+    const central = parseConfig(active?.printConfig);
+    const agent = central || (!data.computerPrint && active?.receiptsActivatedAt) ? active : null;
+    if (central && (data.mode === "CONFERENCE") && !central.conferences) return Response.json({ error: "Conferência desativada em Configurações → Impressoras." }, { status: 409 });
+    if (central && !central.receipts && data.mode === "RECEIPT" && !data.reprint) return Response.json({ queued: true, receipt, message: "Comprovante automático desativado." });
     let message = "Documento preparado para impressão.";
     if (agent) {
       if (data.mode === "CONFERENCE") {

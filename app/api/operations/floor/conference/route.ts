@@ -1,3 +1,4 @@
+import { parseConfig } from "@/lib/mordome-print";
 import { z } from "zod";
 import { getCurrentSession, isSameOrigin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -38,7 +39,10 @@ async function printConference(request: Request) {
   if (discount > subtotal + serviceAmount) return Response.json({ error: "Desconto maior que o total." }, { status: 400 });
   const unit = isLocalAuthEnabled() ? null : await db.establishment.findUnique({ where: { id: session.establishment.id }, select: { document: true } });
   const receipt = { establishmentName: session.establishment.name, items, subtotal, serviceAmount, discount, total: Math.round((subtotal + serviceAmount - discount) * 100) / 100, payment: "", channel: "FLOOR" as const, table: table.number, tabName: tab.name, conference: true };
-  const agent = parsed.data.computerPrint || isLocalAuthEnabled() ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true, receiptsActivatedAt: { not: null } }, orderBy: { activatedAt: "desc" } });
+    const active = isLocalAuthEnabled() ? null : await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true }, orderBy: { activatedAt: "desc" } });
+    const central = parseConfig(active?.printConfig);
+    const agent = central || (!parsed.data.computerPrint && active?.receiptsActivatedAt) ? active : null;
+    if (central && !central.conferences) return Response.json({ error: "Conferência desativada em Configurações → Impressoras." }, { status: 409 });
   if (agent) {
     const payload = saleReceiptEscpos({ establishment: receipt.establishmentName, document: unit?.document, saleId: tab.id, completedAt: new Date(), label: `Mesa ${table.number}${tab.name ? ` - ${tab.name}` : ""}`, items, subtotal, discount, serviceAmount, serviceWaived: parsed.data.waiveService, deliveryFee: 0, total: receipt.total, payments: [], conference: true });
     await db.kitchenPrintJob.create({ data: { agentId: agent.id, conferenceTabId: tab.id, payload } });

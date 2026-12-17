@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { BookOpen, Boxes, Building2, FlaskConical, LayoutGrid, ListTree, Plug, Users, Ban, Clock, Ticket, User, Landmark, ShieldCheck, ClipboardList, FileText, Palette, Monitor } from "lucide-react";
+import { Printer } from "lucide-react";
+import { PrintSettings } from "./PrintSettings";
 import { TvManagement } from "@/components/admin/TvManagement";
 import { BrandingManagement } from "@/components/admin/BrandingManagement";
 import { CatalogManagement } from "@/components/admin/CatalogManagement";
@@ -19,7 +21,7 @@ import { FiscalConfigManagement } from "@/components/admin/FiscalConfigManagemen
 import { ProductFiscalManagement } from "@/components/admin/ProductFiscalManagement";
 import { FiscalDocumentsManagement } from "@/components/admin/FiscalDocumentsManagement";
 
-type SettingsSection = "branding" | "catalog" | "inventory" | "recipes" | "establishments" | "users" | "integrations" | "tv" | "stations" | "salon" | "cancellationReasons" | "workShifts" | "coupons" | "customers" | "cashFronts" | "fiscalConfig" | "productFiscal" | "fiscalDocuments";
+type SettingsSection = "printers" | "branding" | "catalog" | "inventory" | "recipes" | "establishments" | "users" | "integrations" | "tv" | "stations" | "salon" | "cancellationReasons" | "workShifts" | "coupons" | "customers" | "cashFronts" | "fiscalConfig" | "productFiscal" | "fiscalDocuments";
 
 type SettingsWorkspaceProps = {
   activeEstablishmentId: string;
@@ -62,6 +64,7 @@ export function SettingsWorkspace({ activeEstablishmentId, activeEstablishmentNa
       {canManageFiscal && <button className={section === "productFiscal" ? "active" : ""} onClick={() => setSection("productFiscal")}><ClipboardList />Dados fiscais dos produtos</button>}
       {canManageFiscal && <button className={section === "fiscalDocuments" ? "active" : ""} onClick={() => setSection("fiscalDocuments")}><FileText />Notas fiscais</button>}
       {(canViewUsers || canManageRoles) && <button className={section === "users" ? "active" : ""} onClick={() => setSection("users")}><Users />Equipe e perfis</button>}
+      {canManageIntegrations && <button className={section === "printers" ? "active" : ""} onClick={() => setSection("printers")}><Printer />Impressoras</button>}
       {canManageIntegrations && <button className={section === "integrations" ? "active" : ""} onClick={() => setSection("integrations")}><Plug />Integrações</button>}
       {canManageIntegrations && <button className={section === "tv" ? "active" : ""} onClick={() => setSection("tv")}><Monitor />TV / Fotos e vídeos</button>}
     </nav>
@@ -78,6 +81,7 @@ export function SettingsWorkspace({ activeEstablishmentId, activeEstablishmentNa
     {section === "productFiscal" && canManageFiscal && <ProductFiscalManagement />}
     {section === "fiscalDocuments" && canManageFiscal && <FiscalDocumentsManagement />}
     {section === "users" && (canViewUsers || canManageRoles) && <UsersManagement activeEstablishmentId={activeEstablishmentId} canViewUsers={canViewUsers} canCreateUsers={canCreateUsers} canDisableUsers={canDisableUsers} canResetUserPassword={canResetUserPassword} canManageRoles={canManageRoles} onAccessChanged={onChanged} />}
+    {section === "printers" && canManageIntegrations && <PrintSettings key={activeEstablishmentId} unit={activeEstablishmentId} name={activeEstablishmentName} />}
     {section === "integrations" && canManageIntegrations && <IntegrationsManagement activeEstablishmentId={activeEstablishmentId} onChanged={onChanged} />}
     {section === "tv" && canManageIntegrations && <TvManagement key={activeEstablishmentId} establishmentId={activeEstablishmentId} establishmentName={activeEstablishmentName} />}
     {section === "stations" && canManageCatalog && <StationsManagement activeEstablishmentId={activeEstablishmentId} />}

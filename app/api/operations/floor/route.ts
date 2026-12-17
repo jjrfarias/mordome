@@ -25,7 +25,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("ADD_ITEM"), tableId: z.string().min(1), tabId: z.string().min(1).optional(), productId: z.string().min(1), notes: z.string().trim().max(300).optional(), selectedOptions: z.array(optionSelectionSchema).max(10).optional() }),
   z.object({ action: z.literal("CHANGE_ITEM"), tabItemId: z.string().min(1), quantity: z.number().int().min(0).max(999) }),
   z.object({ action: z.literal("CANCEL_SENT_ITEM"), tabItemId: z.string().min(1), quantity: z.number().int().positive().max(999), reason: z.string().trim().min(3).max(200) }),
-  z.object({ action: z.literal("SEND_ORDER"), tabId: z.string().min(1), printKitchen: z.boolean().default(true), takeaway: z.boolean().default(false) }),
+  z.object({ action: z.literal("SEND_ORDER"), computerPrint: z.boolean().default(false), tabId: z.string().min(1), printKitchen: z.boolean().default(true), takeaway: z.boolean().default(false) }),
   z.object({ action: z.literal("CHANGE_ORDER_STATUS"), orderId: z.string().min(1), status: z.enum(OrderStatus) }),
 ]);
 
@@ -100,8 +100,12 @@ export async function GET(request: Request) {
   const tables = await serializeTables(await loadTables(session.establishment.id, { userId: session.user.id, canManageFloor: session.canManageFloor }), byProduct);
   const tableOrders = tables.flatMap(table => table.kitchenOrders);
   const counterOrders = serializeCounterOrders(await loadCounterOrders(session.establishment.id), byProduct);
-  const unit = await db.establishment.findUniqueOrThrow({ where: { id: session.establishment.id }, select: { serviceRate: true } });
-  return Response.json({ tables, orders: [...tableOrders, ...counterOrders], stations, serviceRate: Number(unit.serviceRate) });
+  const unit = await db.establishment.findUniqueOrThrow({ where: { id: session.establishment.id }, select: { serviceRate: true, kitchenPrintAgents: { where: { active: true }, take: 1, select: { printConfig: true, lastSeenAt: true, problem: true } } } });
+  const printer = unit.kitchenPrintAgents[0];
+  const printWarning = !printer?.printConfig ? undefined
+    : !printer.lastSeenAt || Date.now() - printer.lastSeenAt.getTime() > 60000 ? "Central de impressão offline. Confira os pedidos na cozinha."
+    : printer.problem ? "Confira a central de impressão. Há um alerta na unidade." : undefined;
+  return Response.json({ printWarning, tables, orders: [...tableOrders, ...counterOrders], stations, serviceRate: Number(unit.serviceRate) });
 }
 
 export async function POST(request: Request) {
@@ -148,6 +152,8 @@ export async function POST(request: Request) {
       const ids = tabId ? (await db.order.findMany({ where: { tabId, tab: { establishmentId: session.establishment.id } }, select: { id: true } })).map(o => o.id) : [];
       if (ids.length && await db.deliveryOrder.findFirst({ where: { kitchenOrderId: { in: ids }, establishmentId: session.establishment.id } })) return Response.json({ error: data.action === "CANCEL_TAB" ? "Cancele o pedido vinculado na tela de Delivery." : "Use Acrescentar itens / adicionais nesta comanda vinculada." }, { status: 409 });
     }
+    const centralPrint = data.action === "SEND_ORDER" && !!(await db.kitchenPrintAgent.findFirst({ where: { establishmentId: session.establishment.id, active: true }, select: { printConfig: true } }))?.printConfig;
+    if (data.action === "SEND_ORDER" && data.computerPrint && !centralPrint) data.printKitchen = false;
     let createdTabId: string | undefined;
     if (data.action === "CREATE_TAB" || data.action === "RENAME_TAB" || data.action === "CLOSE_EMPTY_TAB") createdTabId = await manageNamedTab(session, data, request);
     else if (data.action === "CANCEL_TAB") await cancelTab(session, data, request);
@@ -159,7 +165,7 @@ export async function POST(request: Request) {
     const { byProduct, stations } = await stationLookup(session.establishment.id);
     const tables = await serializeTables(await loadTables(session.establishment.id, { userId: session.user.id, canManageFloor: session.canManageFloor }), byProduct); const tableOrders = tables.flatMap(table => table.kitchenOrders);
     const counterOrders = serializeCounterOrders(await loadCounterOrders(session.establishment.id), byProduct);
-    return Response.json({ tables, orders: [...tableOrders, ...counterOrders], stations, createdTabId });
+    return Response.json({ tables, orders: [...tableOrders, ...counterOrders], stations, createdTabId, centralPrint });
   } catch (error) {
     if (error instanceof IngredientOptionError) return Response.json({ error: error.message }, { status: 400 });
     const messages: Record<string, [string, number]> = { SELECT_TAB: ["Selecione a comanda pelo nome antes de adicionar o item.", 409], TAB_NOT_EMPTY: ["Esta comanda ainda possui consumo. Feche pelo pagamento.", 409], CANCEL_PERMISSION_REQUIRED: ["Você não tem permissão para cancelar itens enviados.", 403], TAB_ALREADY_PAID: ["Esta comanda já foi paga.", 409], LINKED_ORDER: ["Cancele o pedido vinculado na tela de Delivery.", 409], DELIVERY_HANDOFF_REQUIRED: ["Registre a saída para entrega na tela de delivery.", 409], TABLE_NOT_FOUND: ["Mesa não encontrada.", 404], PRODUCT_NOT_AVAILABLE: ["Produto indisponível no salão.", 409], ITEM_NOT_FOUND: ["Item da comanda não encontrado.", 404], ALREADY_SENT: ["Itens já enviados exigem cancelamento justificado.", 409], INVALID_CANCEL_QUANTITY: ["Quantidade de cancelamento inválida.", 409], TAB_NOT_FOUND: ["Comanda não encontrada.", 404], NOTHING_TO_SEND: ["Não há novos itens para enviar.", 409], ORDER_NOT_FOUND: ["Pedido não encontrado.", 404], INVALID_ORDER_TRANSITION: ["Esta mudança de etapa não é permitida.", 409] };

@@ -337,6 +337,7 @@ model Establishment {
   tvMedia TvMedia[]
   tvStoryPreferences TvStoryPreference[]
   tvDisplays TvDisplay[]
+  printPairing PrintPairing?
   kitchenPrintAgents KitchenPrintAgent[]
   receiptBatches ReceiptBatch[]
   posReceiptRules PosReceiptRule[]
@@ -2079,7 +2080,22 @@ model ReceiptBatchItem {
 }
 
 // One agent per physical kitchen printer. Tokens authorize this unit only.
+model PrintPairing {
+  establishmentId String @id
+  establishment Establishment @relation(fields: [establishmentId], references: [id], onDelete: Cascade)
+  id String @unique @default(cuid())
+  codeHash String? @unique
+  expiresAt DateTime
+  computer String?
+  printers String[] @default([])
+  tokenHash String? @unique
+  @@index([expiresAt])
+}
+
 model KitchenPrintAgent {
+  printConfig Json?
+  printers String[] @default([])
+  problem String?
   id String @id @default(cuid())
   establishmentId String
   name String
@@ -2094,6 +2110,9 @@ model KitchenPrintAgent {
 }
 
 model KitchenPrintJob {
+  claimId String?
+  parts Json?
+  purpose String?
   id String @id @default(cuid())
   agentId String
   orderId String?
@@ -2114,4 +2133,5 @@ model KitchenPrintJob {
   @@index([conferenceDeliveryOrderId])
   @@unique([agentId, saleId])
   @@index([agentId, status, createdAt])
+  @@index([agentId, updatedAt])
 }

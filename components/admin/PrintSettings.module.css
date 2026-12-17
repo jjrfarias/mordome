@@ -1,0 +1,18 @@
+.root{margin:24px auto;padding:clamp(16px,4vw,34px);max-width:800px;border:1px solid var(--line);border-radius:18px;background:white;color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+.root .heading,.row,.check{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.root .heading{position:static;height:auto;padding:0 0 18px;justify-content:space-between;background:transparent}
+.root h2{margin:4px 0;font-size:24px}
+.root p,.root small{color:var(--muted);line-height:1.6}
+.root [role=alert],.offline{color:#954318;background:#fff2df}
+.root [role=status],.online{color:#175b43;background:#e7f6ec}
+.root [role],.online,.offline{border-radius:10px;padding:10px 14px}
+.root details{padding:16px 0;border-top:1px solid var(--line)}
+.root summary,.root a{cursor:pointer;font-weight:600;color:var(--green)}
+.root a{display:inline-flex;gap:8px;align-items:center}
+.form{display:grid;gap:16px;margin:22px 0}
+.check input{width:18px;height:18px;accent-color:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px}
+.root select{margin-top:7px;max-width:100%}
+.root label,.form{min-width:0}
+.row{justify-content:space-between;padding:10px 0}
+.code{display:block;font-size:28px;letter-spacing:6px;margin:12px 0;color:var(--green)}

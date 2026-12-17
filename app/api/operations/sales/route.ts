@@ -262,7 +262,10 @@ export async function POST(request: Request) {
   if (data.channel === "FLOOR" && !actor.session.canOperateFloor) return Response.json({ error: "Acesso negado ao salão." }, { status: 403 });
   if (data.channel === "DELIVERY" && !actor.session.canOperateDelivery) return Response.json({ error: "Acesso negado ao delivery." }, { status: 403 });
 
-  const automaticReceipt = !data.computerPrint && data.printReceipt && Boolean(await db.kitchenPrintAgent.findFirst({ where: { establishmentId: actor.session.establishment.id, active: true, receiptsActivatedAt: { lte: new Date() } }, select: { id: true } }));
+  const printAgent = await db.kitchenPrintAgent.findFirst({ where: { establishmentId: actor.session.establishment.id, active: true }, select: { printConfig: true, receiptsActivatedAt: true } });
+  const centralPrint = Boolean(printAgent?.printConfig);
+  if (centralPrint) data.computerPrint = false;
+  const automaticReceipt = centralPrint || (!data.computerPrint && data.printReceipt && !!printAgent?.receiptsActivatedAt);
   const saleIdempotency = { establishmentId: actor.session.establishment.id, idempotencyKey: data.idempotencyKey };
   const duplicate = await db.sale.findUnique({ where: { establishmentId_idempotencyKey: saleIdempotency } });
   if (duplicate) return Response.json({ automaticReceipt, sale: { id: duplicate.id, total: Number(duplicate.total) } });
@@ -449,7 +452,7 @@ export async function POST(request: Request) {
     // re-emitível na tela de Notas fiscais, não um erro 500 na hora de vender.
     const fiscalStatus = await tryEmitFiscalDocument(actor.session.establishment.id, sale.sale.id, sale.cnpj, sale.fiscalItems, sale.fiscalPayments);
     if (sale.deliveryOrderId) void dispatchDeliveryWhatsAppAutomation(sale.deliveryOrderId, sale.deliveryFulfillment === "PICKUP" ? "PICKUP_COMPLETED" : "DELIVERED").catch(() => {});
-    return Response.json({ automaticReceipt, sale: { id: sale.sale.id, total: Number(sale.sale.total) }, kitchenTicket: sale.kitchenTicket, fiscal: fiscalStatus }, { status: 201 });
+    return Response.json({ automaticReceipt, sale: { id: sale.sale.id, total: Number(sale.sale.total) }, kitchenTicket: centralPrint ? null : sale.kitchenTicket, fiscal: fiscalStatus }, { status: 201 });
   } catch (error) {
     if (error instanceof IngredientOptionError) return Response.json({ error: error.message }, { status: 400 });
     if (error instanceof Error && error.message === "PRODUCT_NOT_AVAILABLE") return Response.json({ error: "Produto indisponível nesta unidade ou canal." }, { status: 409 });
