@@ -14,7 +14,7 @@ using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using System.Reflection;
 
-[assembly:AssemblyVersion("1.0.0.0")]
+[assembly:AssemblyVersion("1.1.0.0")]
 [assembly:AssemblyProduct("Mordomê Print")]
 
 class Central : Form {
@@ -48,7 +48,7 @@ class Central : Form {
     }
 
     Central() {
-        Text="Mordomê Print"; ClientSize=new Size(460,295); FormBorderStyle=FormBorderStyle.FixedDialog;
+        Text="Mordomê Print 1.1"; ClientSize=new Size(460,295); FormBorderStyle=FormBorderStyle.FixedDialog;
         Font=new Font("Segoe UI",10); BackColor=Color.White; MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Controls.AddRange(new Control[] {
             new Label { Text="Mordomê Print", Font=new Font("Segoe UI",18,FontStyle.Bold), Left=20, Top=16, Width=390, Height=44, ForeColor=Color.DarkSlateGray },
@@ -165,35 +165,19 @@ class Central : Form {
     static void Print(Part part) {
         if(String.IsNullOrEmpty(part.printer) || !Names().Contains(part.printer)) throw new IOException();
         var bytes=Convert.FromBase64String(part.payload);
-        var content=new StringBuilder();
-        for(int i=0;i<bytes.Length;i++) {
-            if(bytes[i]==27 || bytes[i]==29) { i+=bytes[i+1]==64?1:2; continue; }
-            if(bytes[i]==10 || bytes[i]>=32) content.Append((char)bytes[i]);
-        }
-        var lines=content.ToString().TrimEnd().Split('\n');
-        int index=0;
+        TicketLayout layout=null;
         using(var document=new PrintDocument()) {
             document.PrinterSettings.PrinterName=part.printer;
             if(!document.PrinterSettings.IsValid || document.PrinterSettings.PrinterName!=part.printer) throw new IOException();
             document.DocumentName="Mordomê Print";
             document.PrintController=new StandardPrintController();
             document.PrintPage+=(s,e)=>{
-                var width=Math.Min(310f,e.PageSettings.PrintableArea.Width-6);
-                var height=e.PageSettings.PrintableArea.Height-8;
-                if(width<90 || height<50) throw new IOException();
-                float y=3;
-                using(var font=new Font("Consolas",Math.Min(9f,width*0.026f),FontStyle.Bold)) {
-                    while(index<lines.Length) {
-                        var text=lines[index].Length==0?" ":lines[index];
-                        float h=Math.Max(12,e.Graphics.MeasureString(text,font,(int)width).Height);
-                        if(y+h>height) { if(y==3) throw new IOException(); break; }
-                        e.Graphics.DrawString(text,font,Brushes.Black,new RectangleF(3,y,width,h+1));
-                        index++; y+=h;
-                    }
-                }
-                e.HasMorePages=index<lines.Length;
+                var area=e.PageSettings.PrintableArea;
+                if(layout==null) layout=new TicketLayout(e.Graphics,area.Width,bytes);
+                e.HasMorePages=layout.Page(e.Graphics,area.Height);
             };
-            document.Print();
+            try { document.Print(); }
+            finally { if(layout!=null) layout.Dispose(); }
         }
     }
 }

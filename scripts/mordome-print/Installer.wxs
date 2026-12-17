@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Mordomê Print" Manufacturer="Mordomê" Version="1.0.0" Language="1046"
+  <Package Name="Mordomê Print" Manufacturer="Mordomê" Version="1.1.0" Language="1046"
            UpgradeCode="7E5C8255-A3FD-4C0F-AFAC-5E28599AE542" Scope="perUser" Codepage="1252">
     <MajorUpgrade DowngradeErrorMessage="Já há uma versão mais recente do Mordomê Print." />
     <MediaTemplate EmbedCab="yes" />
