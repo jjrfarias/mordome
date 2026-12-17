@@ -9,7 +9,7 @@ if ((Get-FileHash $WixPackage).Hash -ne 'A94DD42AE1FB56B32DA180E2173CEDA4F0D10B4
 Expand-Archive $WixPackage "$dir\wix"
 Push-Location $dir
 try {
-    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /codepage:65001 /nologo /target:winexe /platform:x64 /optimize+ /out:MordomePrint.exe /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll "$PSScriptRoot\MordomePrint.cs"
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /codepage:65001 /nologo /target:winexe /platform:x64 /optimize+ /out:MordomePrint.exe /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll "$PSScriptRoot\MordomePrint.cs" "$PSScriptRoot\TicketLayout.cs"
     if ($LASTEXITCODE) { throw 'Falha ao compilar a central.' }
     dotnet --roll-forward Major "$dir\wix\tools\net6.0\any\wix.dll" build "$PSScriptRoot\Installer.wxs" -arch x64 -o MordomePrint.msi
     if ($LASTEXITCODE) { throw 'Falha ao gerar o MSI.' }
