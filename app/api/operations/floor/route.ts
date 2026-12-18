@@ -100,12 +100,8 @@ export async function GET(request: Request) {
   const tables = await serializeTables(await loadTables(session.establishment.id, { userId: session.user.id, canManageFloor: session.canManageFloor }), byProduct);
   const tableOrders = tables.flatMap(table => table.kitchenOrders);
   const counterOrders = serializeCounterOrders(await loadCounterOrders(session.establishment.id), byProduct);
-  const unit = await db.establishment.findUniqueOrThrow({ where: { id: session.establishment.id }, select: { serviceRate: true, kitchenPrintAgents: { where: { active: true }, take: 1, select: { printConfig: true, lastSeenAt: true, problem: true } } } });
-  const printer = unit.kitchenPrintAgents[0];
-  const printWarning = !printer?.printConfig ? undefined
-    : !printer.lastSeenAt || Date.now() - printer.lastSeenAt.getTime() > 60000 ? "Central de impressão offline. Confira os pedidos na cozinha."
-    : printer.problem ? "Confira a central de impressão. Há um alerta na unidade." : undefined;
-  return Response.json({ printWarning, tables, orders: [...tableOrders, ...counterOrders], stations, serviceRate: Number(unit.serviceRate) });
+  const unit = await db.establishment.findUniqueOrThrow({ where: { id: session.establishment.id }, select: { serviceRate: true } });
+  return Response.json({ tables, orders: [...tableOrders, ...counterOrders], stations, serviceRate: Number(unit.serviceRate) });
 }
 
 export async function POST(request: Request) {
