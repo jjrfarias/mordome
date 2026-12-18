@@ -524,7 +524,8 @@ select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px
   .waiter-mobile-tabs span{margin-left:5px}
   .command-layout .catalog{padding:14px 14px 110px}.command-layout .catalog>.back{display:none}
   .command-layout .search{min-height:48px;margin-bottom:12px;padding:0;gap:8px}.command-layout .search input{font-size:16px;min-width:0;width:100%;min-height:48px}
-  .command-layout .chips{display:flex;overflow-x:auto;flex-wrap:nowrap;gap:8px;padding-bottom:10px;margin-bottom:8px;scrollbar-width:thin}
+  .command-layout .chips{display:flex;overflow-x:auto;flex-wrap:nowrap;gap:8px;padding-bottom:10px;margin-bottom:8px;scrollbar-width:none}
+  .command-layout .chips::-webkit-scrollbar{display:none}
   .command-layout .chips button{flex-shrink:0;min-height:44px;padding:10px 14px;font-size:14px;white-space:nowrap}
   .command-layout .product-grid{grid-template-columns:1fr;gap:10px}
   .command-layout .product-card{min-height:88px;padding:12px;gap:12px}.command-layout .product-card>span{width:48px;height:48px;flex-shrink:0}.command-layout .product-card img{width:48px;height:48px;object-fit:cover}
