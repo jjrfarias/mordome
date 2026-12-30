@@ -725,3 +725,12 @@ select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px
 .marketplace-pending-row .secondary{white-space:nowrap;min-height:42px}
 @media(max-width:760px){.marketplace-pending-panel{padding:18px}.marketplace-pending-heading{align-items:flex-start}.marketplace-pending-row{grid-template-columns:minmax(0,1fr) auto;gap:14px}.marketplace-pending-row .secondary{grid-column:1/-1;width:100%}}
 @media(max-width:480px){.marketplace-pending-heading{flex-direction:column;gap:10px}.marketplace-pending-row{grid-template-columns:1fr}.marketplace-pending-row .secondary{grid-column:1}.marketplace-pending-value{margin-top:2px}}
+.modal.delivery-create-modal{width:min(680px,calc(100vw - 24px));max-width:100%;max-height:calc(100dvh - 24px);padding:24px;text-align:left;overflow-x:hidden}
+.delivery-create-modal .delivery-create-products{grid-template-columns:minmax(0,1fr);gap:12px}
+.delivery-create-modal .delivery-create-products .permission-group{min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px}
+.delivery-create-modal .delivery-create-products .permission-check{min-width:0;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:13px;text-align:left}
+.delivery-create-modal .delivery-create-products .permission-check>span:first-child{min-width:0;overflow-wrap:anywhere;flex:1}
+.delivery-create-modal .delivery-create-products .permission-check input[type=number]{flex:0 0 64px;width:64px!important;height:38px;font-size:16px;text-align:center}
+.delivery-create-modal .delivery-create-products .permission-check .stepper{flex:none}
+.delivery-create-modal .delivery-create-products .permission-check>span:last-child:not(:first-child){flex:none}
+@media(max-width:600px){.modal.delivery-create-modal{padding:18px 14px}.delivery-create-modal .delivery-create-products .permission-group{padding:10px}.delivery-create-modal .delivery-create-products .permission-check{gap:8px}.delivery-create-modal .delivery-create-products .permission-check>span:last-child:not(:first-child){font-size:10px!important}}
