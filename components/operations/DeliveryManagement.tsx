@@ -291,7 +291,7 @@ function NewOrderModal({ products, deliveryAreas, saving, onClose, onCreate }: {
   };
   const changeLineQuantity = (lineId: string, delta: number) => setLines(current => current.map(line => line.lineId === lineId ? { ...line, quantity: line.quantity + delta } : line).filter(line => line.quantity > 0));
 
-  return <div className="modal-bg"><div className="modal" style={{ width: "min(560px,100%)" }}>
+  return <div className="modal-bg"><div className="modal delivery-create-modal">
     <button className="modal-close" onClick={onClose}><X /></button>
     <span className="modal-icon"><Package /></span>
     <h2>Novo pedido de delivery</h2>
@@ -306,7 +306,7 @@ function NewOrderModal({ products, deliveryAreas, saving, onClose, onCreate }: {
       {deliveryAreas.map(area => <option key={area.id} value={area.id}>{area.name} · {money(area.deliveryFee)}</option>)}
     </select><small style={{ color: "var(--muted)" }}>Necessário para calcular a taxa do pedido.</small></label>}
     <div style={{ marginTop: 12 }}><MapPicker value={point} onChange={setPoint} /></div>
-    <div className="permission-groups" style={{ marginTop: 14 }}>
+    <div className="permission-groups delivery-create-products" style={{ marginTop: 14 }}>
       {categories.map(category => <div key={category} className="permission-group">
         <small>{category}</small>
         {products.filter(product => product.category === category).map(product => productHasIngredientChoices(product)
@@ -320,7 +320,7 @@ function NewOrderModal({ products, deliveryAreas, saving, onClose, onCreate }: {
             </label>)}
       </div>)}
     </div>
-    {lines.length > 0 && <div className="permission-groups" style={{ marginTop: 10 }}>
+    {lines.length > 0 && <div className="permission-groups delivery-create-products" style={{ marginTop: 10 }}>
       <div className="permission-group">
         <small>Itens personalizados</small>
         {lines.map(line => <div key={line.lineId} className="permission-check" style={{ justifyContent: "space-between", alignItems: "center" }}>
